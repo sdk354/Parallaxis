@@ -1,8 +1,9 @@
 # Parallaxis — interface prototype
 
 A working shell for the map-first interface, with a built-in **design lab** for
-comparing and scoring the open design decisions. No framework, no build step, no
-dependencies.
+comparing and scoring the open design decisions. No framework and no build step.
+The map is MapLibre GL JS, vendored in `vendor/`, so there is no CDN, tile server
+or API key either.
 
 ```
 open index.html
@@ -128,16 +129,18 @@ drawer that dismisses, so the map is never permanently boxed in.
   control, because that is the platform's actual thesis.
 - **Hover any marker** for a tooltip with all five coverage figures, so the
   encoding explains itself without consulting the legend.
-- **Labels / Grid** (top right) toggle place names and the graticule.
+- **Labels / Disputed** (top right) toggle place names and contested boundaries.
 - **Display** (top right) switches type pairing and density at runtime.
 - **Marker key** (bottom left) is open by default and names the two perspectives
   currently on the map, with a worked example of the encoding. `Hide key`
   collapses it once you no longer need it.
 - **Event dossier** — coverage bars, an explicit blindspot callout, how each
   perspective frames the event, and recent articles with outlet and date.
-- Opens zoomed into a region; `World view` zooms out and back. Drag to pan, wheel to zoom. Selecting an event flies to
-  it, lights its country, and biases the framing left so the drawer doesn't
-  cover it. Tab moves between events, Enter opens, Escape closes.
+- Opens zoomed into a region; `World view` pulls back to the whole globe and
+  back. Drag to turn the globe, wheel to zoom; the globe eases into Mercator as
+  you zoom in. Selecting an event flies to it, lights its country, and biases
+  the framing left so the drawer doesn't cover it. Events on the far side of
+  the globe are hidden, not faded, so they cannot be clicked through the planet. Tab moves between events, Enter opens, Escape closes.
 
 ## Structure
 
@@ -148,9 +151,12 @@ css/type.css            the three type pairings
 css/app.css             layout and components
 css/fonts.css           @font-face declarations
 fonts/                  self-hosted woff2, latin subset
-js/geo.js               Natural Earth geometry, generated: 50m admin-0 borders,
-                        50m lakes and rivers, 10m bathymetry in five depth bands
-js/labels.js            label anchors, cities, and conventional short forms
+vendor/                 MapLibre GL JS 5.24.1 (BSD-3-Clause), unmodified
+tools/build-geo.py      regenerates geo.js and disputed.js from Natural Earth
+js/geo.js               Natural Earth as lon/lat GeoJSON, generated: 50m admin-0
+                        borders, 50m lakes and rivers, 10m bathymetry in five
+                        depth bands
+js/labels.js            label anchors (lon/lat), cities, conventional short forms
 js/disputed.js          contested boundary segments, classed by Natural Earth
 js/map-treatments.js    the four map treatments
 js/data.js              event fixtures — the only file with invented content
@@ -160,14 +166,29 @@ js/app.js               rendering and interaction
 ```
 
 Change a colour or type size in `tokens.css` or `type.css`, not in `app.css`.
-Map colours live in `map-treatments.js` and are written onto the document as
-custom properties at runtime.
+Map colours live in `map-treatments.js`; `app.js` applies them as MapLibre paint
+properties, plus a few custom properties for the markers and labels.
+
+The base map is MapLibre layers drawn from the GeoJSON in `geo.js`. Markers and
+place labels are our own SVG, positioned through the map: MapLibre's native
+labels would need the fonts converted to its glyph format and would not follow
+the three switchable type pairings.
+
+To rebuild the geometry (needs Node for mapshaper, fetched through `npx`):
+
+```
+python3 tools/build-geo.py
+```
+
+MapLibre is pinned to 5.x on purpose. Version 6 ships as ES modules only, which
+a browser will not load from `file://`, so opening `index.html` directly would
+stop working.
 
 ## What is real and what is not
 
 **Real:** map geometry (Natural Earth 50m admin-0 boundaries, 50m lakes and
-rivers, 10m bathymetry, projected equirectangular into a 1000×372 viewBox and
-simplified with Ramer–Douglas–Peucker), the interaction model, the visual system.
+rivers, 10m bathymetry simplified with mapshaper; unprojected and uncropped, so
+the poles are there for the globe), the interaction model, the visual system.
 
 **Invented:** every coverage figure, framing summary and article headline in
 `js/data.js`. Hand-written stand-ins shaped like eventual pipeline output.
@@ -188,6 +209,44 @@ before any pipeline exists.
 - Severity is a fixture integer, not the composite score in `../scope-decisions.md`.
 - Framing summaries carry no confidence values yet; the design requires them.
 - Marker collision is unhandled — events closer than roughly 40px will overlap.
+- Contested territories start from Natural Earth's list and are under review in
+  `tools/disputed-areas.csv`. Rows marked "drop" are left off the map, and the
+  `category` column sorts the rest into five kinds, each drawn differently:
+  occupied or annexed (hatched), partially recognised state (light tint; 10 or
+  more UN members recognise it), breakaway (stronger tint; fewer than 10),
+  disputed claim (faint tint, dotted outline) and unclaimed (grey; Bir Tawil,
+  which neither Egypt nor Sudan claims). The recognition counts
+  in `un_recognitions` are from memory. The categories
+  and reasons in that file are a draft and have not been checked against sources.
+- The rule for contested land: follow the UN position where one exists (General
+  Assembly or Security Council resolutions, the list of Non-Self-Governing
+  Territories), otherwise show effective control. The base map shows status,
+  meaning who is recognised and what is claimed. It does not show moving
+  lines of military control, so it has no front line in Ukraine, no line for
+  the part of eastern Somaliland lost since 2023 (Las Anod and the area
+  around it), and no rebel-held zones inside undisputed states such as
+  Myanmar or Sudan. No open, current data exists for those lines, and they
+  belong to the events layer rather than the base map.
+- Areas only in Natural Earth's 10m set get a tint cut to the drawn coastline
+  and no outline. Five island disputes too small for the 50m coastline
+  (Spratlys, Paracels, Scarborough Shoal, Senkaku / Diaoyu, Chagos) are drawn
+  as a diamond and a name; other islets are not drawn.
+- Natural Earth draws de facto control, so its Crimea is inside Russia. The
+  build moves it inside Ukraine's border and marks it occupied.
+- Natural Earth's outdated Donetsk and Luhansk "People's Republics" are replaced
+  by the four oblasts Russia declared annexed in 2022, shown whole and labelled
+  occupied. That marks the claim, not the front line: parts of Zaporizhzhia and
+  Kherson are held by Ukraine. Artsakh, dissolved in 2024, is dropped.
+- Rivers are hidden until you zoom in past the region view, because at that
+  scale a thin river line reads as a border.
+- Country names no longer appear as a hover tooltip on the land itself; the
+  label layer is the only place they show.
+- The poles are flat fills. MapLibre cannot draw past 85.05° (the Web Mercator
+  limit), so land is cut at 85°S and closed with a land band, and ocean depth is
+  cut at 84.5°N and closed in the 3000 m tone. Depth detail north of that, such
+  as the Lomonosov Ridge, is not shown. See the comments in `tools/build-geo.py`.
+- Label anchors were converted from the old projected plate, not recomputed, so
+  nothing above 78°N or below 56°S has a label.
 - No land relief. Doing it honestly needs raster elevation data; the previous
   procedural-noise version is removed rather than tuned.
 - The rail keeps the document theme even under the Nautical chart treatment, so a

@@ -88,4 +88,4 @@ window.PX_TREATMENTS = {
 
 /* Every treatment opens here: the densest cluster of tracked events, at a zoom
    where 50m coastlines and borders resolve. */
-window.PX_START_VIEW = { cx: 560, cy: 150, w: 430 };
+window.PX_START_VIEW = { center: [21.6, 24], zoom: 3.3 };

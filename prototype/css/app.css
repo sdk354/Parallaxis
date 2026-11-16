@@ -62,40 +62,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
 #map {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
-  display: block;
-  touch-action: none;
+  /* the space around the globe */
   background: var(--map-void, var(--map-ocean, #080D14));
 }
-#map.grab { cursor: grab; }
-#map.grabbing { cursor: grabbing; }
-
-#ocean { pointer-events: none; }
-
-/* Contested boundaries. Dashed and secondary: drawing a line where one state says
-   there is a border and another says there is not is itself a claim, so it must
-   never render as equivalent to a settled boundary. */
-#disputed path { pointer-events: none; vector-effect: non-scaling-stroke; }
-#disputed .bd-disputed { stroke-width: 1.1; stroke-dasharray: 4 3; stroke-opacity: .9; }
-#disputed .bd-control  { stroke-width: 1.1; stroke-dasharray: 1 3; stroke-opacity: .75; stroke-linecap: round; }
-#disputed[data-style="neutral"] .bd-disputed { stroke-opacity: .7; }
-#disputed[data-style="neutral"] .bd-control  { stroke-opacity: .55; }
-#disputed[data-style="strong"] .bd-disputed  { stroke-width: 1.7; stroke-opacity: 1; }
-#disputed[data-style="strong"] .bd-control   { stroke-width: 1.6; stroke-opacity: .95; }
-#bathy-fill path, #bathy-line path, #lakes path, #rivers path { pointer-events: none; vector-effect: non-scaling-stroke; }
-#countries { stroke: var(--map-border); }
-.country {
-  fill: var(--map-land);
-  stroke: inherit;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  transition: fill .3s;
-}
-.country.lit { fill: var(--map-land-lit); }
+/* Base-map layers (land, depth, borders, contested lines) are MapLibre paint
+   properties set in app.js from map-treatments.js, not CSS. */
 
 /* ── markers ── */
 
+.mk-wrap { width: 120px; height: 120px; pointer-events: none; }
+.mk-wrap svg { display: block; overflow: visible; }
 .mk { cursor: pointer; }
-.mk .hit { fill: transparent; }
+.mk .hit { fill: transparent; pointer-events: auto; }
 .mk > *:not(.hit) { pointer-events: none; }
 .mk .halo { fill: none; stroke: var(--map-ink); stroke-opacity: .38; }
 .mk .sel { fill: none; stroke: var(--sight-hi); opacity: 0; transition: opacity .18s; }
@@ -107,6 +85,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   paint-order: stroke;
   stroke: var(--map-ocean);
   stroke-linejoin: round;
+  font-size: 11px;
+  stroke-width: 3.5px;
   opacity: 0;
   transition: opacity .16s;
 }
@@ -118,13 +98,17 @@ button, input, textarea, select { font: inherit; color: inherit; }
   fill: var(--map-ink-muted);
   paint-order: stroke;
   stroke: var(--map-ocean);
+  font-size: 9px;
+  stroke-width: 3px;
 }
 .mk.dim { opacity: .2; }
 @media (prefers-reduced-motion: reduce) {
-  .mk .sel, .mk .name, .country { transition: none; }
+  .mk .sel, .mk .name { transition: none; }
 }
 
 /* ── place labels ── */
+
+#labels { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 #labels text {
   font-family: var(--f-data);
@@ -139,6 +123,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   fill-opacity: .62;
   letter-spacing: .16em;
 }
+#labels .lbl-disputed { fill: var(--map-ink-muted); font-style: italic; letter-spacing: .03em; }
+#labels .claim-pt { fill: none; stroke: var(--map-ink-muted); stroke-width: 1.1; }
 #labels .lbl-capital { fill: var(--map-ink); fill-opacity: .78; letter-spacing: .04em; }
 #labels .lbl-city    { fill: var(--map-ink-muted); letter-spacing: .04em; }
 #labels .city-dot {
@@ -267,6 +253,38 @@ button, input, textarea, select { font: inherit; color: inherit; }
   max-width: 62ch;
 }
 .legend-ex figcaption b { display: block; color: var(--hud-ink); margin-bottom: 2px; }
+
+/* key to the kinds of contested territory; swatches mirror the map layers */
+.legend-disputed {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 5px;
+  font-family: var(--f-data); font-size: var(--t-xs); line-height: 1.4;
+  color: var(--hud-muted);
+}
+.legend-disputed[hidden] { display: none; }
+.legend-disputed li { display: flex; align-items: center; gap: var(--s-3); }
+.legend-disputed b { color: var(--hud-ink); font-weight: 400; margin-right: 6px; }
+.legend-disputed i {
+  flex: none; width: 24px; height: 13px; box-sizing: border-box;
+  border: 1px dashed var(--map-disputed);
+}
+.legend-disputed .k-occupied {
+  background: repeating-linear-gradient(135deg, var(--map-disputed) 0 1.2px, transparent 1.2px 5px);
+}
+.legend-disputed .k-breakaway { background: color-mix(in srgb, var(--map-disputed) 42%, transparent); }
+.legend-disputed .k-state { background: color-mix(in srgb, var(--map-disputed) 22%, transparent); }
+.legend-disputed .k-claim {
+  border-style: dotted;
+  background: color-mix(in srgb, var(--map-disputed) 9%, transparent);
+}
+.legend-disputed .k-unclaimed {
+  border: 1px dotted var(--hud-muted);
+  background: color-mix(in srgb, var(--hud-muted) 18%, transparent);
+}
+.legend-disputed .k-island {
+  width: 9px; height: 9px; margin: 2px 7.5px;
+  border: 1px solid var(--hud-muted); transform: rotate(45deg);
+}
 
 /* ── tooltip ── */
 

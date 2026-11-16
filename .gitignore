@@ -19,3 +19,4 @@ venv/
 *.db
 data/
 !.env.example
+prototype/tools/.cache/

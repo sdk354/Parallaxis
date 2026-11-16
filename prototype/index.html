@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Parallaxis — prototype</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/type.css">
@@ -40,8 +41,8 @@
 </nav>
 
 <div class="stage" id="stage">
-  <svg id="map" role="application"
-       aria-label="World map of tracked geopolitical events. Tab moves between events, Enter opens one, Escape closes."></svg>
+  <div id="map" role="application"
+       aria-label="World map of tracked geopolitical events. Tab moves between events, Enter opens one, Escape closes."></div>
 
   <!-- top-left: what am I comparing -->
   <div class="hud hud-tl">
@@ -95,6 +96,14 @@
     </div>
     <div class="legend-more open" id="legend-more">
       <figure class="legend-ex" id="legend-example"></figure>
+      <ul class="legend-disputed" id="legend-disputed" aria-label="Contested territory">
+        <li><i class="k-occupied"></i><span><b>Occupied or annexed</b> held by force, recognised as another state's</span></li>
+        <li><i class="k-state"></i><span><b>Partially recognised state</b> recognised by 10 or more UN members</span></li>
+        <li><i class="k-breakaway"></i><span><b>Breakaway</b> self-governing, recognised by few or none</span></li>
+        <li><i class="k-claim"></i><span><b>Disputed claim</b> run by one state, claimed by another</span></li>
+        <li><i class="k-unclaimed"></i><span><b>Unclaimed</b> no state claims it</span></li>
+        <li><i class="k-island"></i><span><b>Island dispute</b> too small to draw as land</span></li>
+      </ul>
     </div>
   </div>
 
@@ -129,6 +138,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
+<script src="vendor/maplibre-gl.js"></script>
 <script src="js/geo.js"></script>
 <script src="js/labels.js"></script>
 <script src="js/disputed.js"></script>

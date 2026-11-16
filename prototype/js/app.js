@@ -93,88 +93,158 @@
     return list;
   }
 
-  /* ── map + viewport ───────────────────────────────────────────────── */
+  /* ── map ──────────────────────────────────────────────────────────── */
 
-  var svg = byId('map');
-  var gShelf, gCountries, gMarks;
-  var BASE = { w: 1000, h: 372 };
-  var view = { x: 0, y: 0, w: 1000, h: 372 };
-  var MAX_ZOOM = 9;
+  /* MapLibre draws the base map from the GeoJSON in geo.js — no tile server and
+     no API key. Globe at world scale, easing into Mercator as you zoom in.
+     Markers and place labels are DOM/SVG positioned through the map, so the
+     encoding and the type pairings stay ours instead of the renderer's. */
 
-  function aspect() {
-    var r = svg.getBoundingClientRect();
-    return r.height > 0 ? r.width / r.height : 2.7;
+  var mapEl = byId('map');
+  var map, gLabels;
+  var marks = {};                       // event id → { marker, g }
+  var START = window.PX_START_VIEW;
+  // The globe's diameter on screen is 512·2^zoom / π. World view sizes it to 84%
+  // of the stage's shorter side, and that is also as far out as you can zoom —
+  // any smaller and the globe is a dot in empty space.
+  function worldZoom() {
+    var side = Math.min(mapEl.clientWidth, mapEl.clientHeight) || 800;
+    return Math.log2(0.84 * side * Math.PI / 512);
   }
-  function clampView() {
-    view.w = Math.min(Math.max(view.w, BASE.w / MAX_ZOOM), BASE.w);
-    view.h = view.w / aspect();
-    var padX = Math.max((view.w - BASE.w) / 2, 30);
-    var padY = Math.max((view.h - BASE.h) / 2, 30);
-    view.x = Math.min(Math.max(view.x, -padX), BASE.w - view.w + padX);
-    view.y = Math.min(Math.max(view.y, -padY), BASE.h - view.h + padY);
-  }
-  function applyView(redraw) {
-    clampView();
-    svg.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
-    var zoomed = view.w < BASE.w - 0.5;
+  var WORLD = { center: [20, 18], zoom: worldZoom() };
+  var N_BATHY = window.PX_GEO.bathymetry.length;
 
-    svg.classList.toggle('grab', true);
-    if (redraw !== false) { drawMarkers(); drawLabels(); }
-  }
-  function drawnScale() {
-    var r = svg.getBoundingClientRect();
-    return Math.min(r.width / view.w, r.height / view.h);
-  }
-  function toView(cx, cy) {
-    var r = svg.getBoundingClientRect(), s = drawnScale();
-    return {
-      x: view.x + (cx - r.left - (r.width - view.w * s) / 2) / s,
-      y: view.y + (cy - r.top - (r.height - view.h * s) / 2) / s
+  function buildStyle() {
+    var GEO = window.PX_GEO, DIS = window.PX_DISPUTED;
+    var sources = {
+      countries: { type: 'geojson', data: GEO.countries },
+      borders:   { type: 'geojson', data: GEO.borders },
+      lakes:     { type: 'geojson', data: GEO.lakes },
+      lakeLines: { type: 'geojson', data: GEO.lakeLines },
+      rivers:    { type: 'geojson', data: GEO.rivers },
+      disputed:  { type: 'geojson', data: DIS.disputed },
+      control:   { type: 'geojson', data: DIS.control },
+      areas:     { type: 'geojson', data: DIS.areas },
+      areaLines: { type: 'geojson', data: DIS.areaLines }
     };
-  }
+    var layers = [{ id: 'ocean', type: 'background', paint: { 'background-color': '#11293B' } }];
 
-  var gBathy, gLakes, gRivers, gOcean, gLabels, gDisputed;
+    // Depth bands nest: each one is drawn over the shallower one before it.
+    GEO.bathymetry.forEach(function (band, i) {
+      sources['bathy' + i] = { type: 'geojson', data: band.fc };
+      layers.push({ id: 'bathy-fill-' + i, type: 'fill', source: 'bathy' + i,
+                    paint: { 'fill-antialias': false } });
+    });
+    GEO.bathymetry.forEach(function (band, i) {
+      layers.push({ id: 'bathy-line-' + i, type: 'line', source: 'bathy' + i });
+    });
+
+    layers.push(
+      { id: 'land', type: 'fill', source: 'countries' },
+      { id: 'land-lit', type: 'fill', source: 'countries', filter: ['in', ['get', 'iso'], ['literal', []]] },
+      // Contested territories under the borders, by kind. Occupied land is
+      // hatched so it never reads as the occupier's or as a plain claim;
+      // breakaway areas get a flat tint; claims the faintest one. A partially
+      // recognised state gets a lighter tint and a dashed border.
+      { id: 'bd-area', type: 'fill', source: 'areas', filter: ['!=', ['get', 'k'], 'occupied'],
+        paint: { 'fill-antialias': false,
+                 'fill-opacity': ['match', ['get', 'k'], 'breakaway', 0.38, 'state', 0.2, 'unclaimed', 0.16, 0.08] } },
+      { id: 'bd-area-occupied', type: 'fill', source: 'areas', filter: ['==', ['get', 'k'], 'occupied'],
+        paint: { 'fill-antialias': false, 'fill-color': 'rgba(0,0,0,0)' } },
+      { id: 'border', type: 'line', source: 'borders', layout: { 'line-join': 'round' } },
+      { id: 'lakes', type: 'fill', source: 'lakes' },
+      { id: 'lakes-line', type: 'line', source: 'lakeLines' },
+      { id: 'rivers', type: 'line', source: 'rivers', layout: { 'line-cap': 'round', 'line-join': 'round' } },
+      // Contested boundaries sit above the settled ones, dashed or dotted so they
+      // never read as equivalent to an agreed border.
+      { id: 'bd-control', type: 'line', source: 'control', layout: { 'line-cap': 'round' },
+        paint: { 'line-dasharray': [0.1, 2.8] } },
+      { id: 'bd-line-claim', type: 'line', source: 'areaLines', filter: ['==', ['get', 'k'], 'claim'],
+        paint: { 'line-dasharray': [1.2, 2.4] } },
+      { id: 'bd-line-unclaimed', type: 'line', source: 'areaLines', filter: ['==', ['get', 'k'], 'unclaimed'],
+        layout: { 'line-cap': 'round' }, paint: { 'line-dasharray': [0.1, 2.4] } },
+      { id: 'bd-line-breakaway', type: 'line', source: 'areaLines', filter: ['==', ['get', 'k'], 'breakaway'],
+        paint: { 'line-dasharray': [3.6, 2.7] } },
+      { id: 'bd-line-state', type: 'line', source: 'areaLines', filter: ['==', ['get', 'k'], 'state'],
+        paint: { 'line-dasharray': [3.6, 2.7] } },
+      { id: 'bd-line-occupied', type: 'line', source: 'areaLines', filter: ['==', ['get', 'k'], 'occupied'],
+        paint: { 'line-dasharray': [7, 2] } },
+      { id: 'bd-disputed', type: 'line', source: 'disputed',
+        paint: { 'line-dasharray': [3.6, 2.7] } }
+    );
+
+    return { version: 8, projection: { type: 'globe' }, sources: sources, layers: layers };
+  }
 
   function buildMap() {
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-    var GEO = window.PX_GEO;
+    map = new maplibregl.Map({
+      container: mapEl,
+      style: buildStyle(),
+      center: START.center, zoom: START.zoom,
+      minZoom: worldZoom(), maxZoom: 6.5,          // 50m geometry does not hold up past this
+      dragRotate: false, pitchWithRotate: false, touchPitch: false,
+      attributionControl: false
+    });
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
 
-    // Ocean colour only means anything where there is depth data. Paint the data
-    // extent explicitly and let everything beyond it fall to the deepest tone,
-    // otherwise the uncovered strip reads as a pale band, not as open water.
-    gOcean = el('rect', { id: 'ocean', x: -600, y: 0, width: BASE.w + 1200, height: BASE.h }, svg);
+    // Labels live inside the map's own container, under the markers.
+    gLabels = document.createElementNS(NS, 'svg');
+    gLabels.setAttribute('id', 'labels');
+    gLabels.setAttribute('aria-hidden', 'true');
+    map.getCanvasContainer().appendChild(gLabels);
 
-    // One path per feature. Concatenating a whole depth layer made
-    // fill-rule:evenodd cancel unrelated features against each other.
-    gBathy = [];
-    GEO.bathymetry.forEach(function (band) {
-      var g = el('g', { 'data-depth': band.m }, svg);
-      band.p.forEach(function (dd) { el('path', { d: dd, 'fill-rule': 'evenodd' }, g); });
-      gBathy.push(g);
+    EVENTS.forEach(function (ev) {
+      var wrap = document.createElement('div');
+      wrap.className = 'mk-wrap';
+      var s = document.createElementNS(NS, 'svg');
+      s.setAttribute('viewBox', '-60 -60 120 120');
+      s.setAttribute('width', '120'); s.setAttribute('height', '120');
+      var g = el('g', { class: 'mk' }, s);
+      g.dataset.id = ev.id;
+      wrap.appendChild(s);
+      // we hide far-side markers ourselves (see cullMarkers), so no half-fade
+      var marker = new maplibregl.Marker({ element: wrap, opacityWhenCovered: '0' })
+        .setLngLat([ev.lon, ev.lat]).addTo(map);
+      marks[ev.id] = { marker: marker, g: g, wrap: wrap, ev: ev };
     });
 
-    gCountries = el('g', { id: 'countries' }, svg);
-    Object.keys(GEO.countries).forEach(function (iso) {
-      var p = el('path', { class: 'country', d: GEO.countries[iso].d, 'fill-rule': 'evenodd' }, gCountries);
-      p.dataset.iso = iso;
-      el('title', {}, p).textContent = GEO.countries[iso].n;
+    var queued = false;
+    map.on('move', function () {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () { queued = false; cullMarkers(); drawLabels(); });
     });
-
-    gLakes = el('g', { id: 'lakes' }, svg);
-    GEO.lakes.forEach(function (dd) { el('path', { d: dd, 'fill-rule': 'evenodd' }, gLakes); });
-
-    gRivers = el('g', { id: 'rivers', fill: 'none' }, svg);
-    el('path', { d: GEO.rivers, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, gRivers);
-
-    // Contested boundaries sit above the settled ones but below labels, dashed so
-    // they never read as equivalent to an agreed border.
-    gDisputed = el('g', { id: 'disputed', fill: 'none' }, svg);
-    el('path', { class: 'bd-control',  d: window.PX_DISPUTED.control }, gDisputed);
-    el('path', { class: 'bd-disputed', d: window.PX_DISPUTED.disputed }, gDisputed);
-
-    gLabels = el('g', { id: 'labels' }, svg);
-    gMarks = el('g', { id: 'marks' }, svg);
+    map.on('moveend', updateViewButton);
+    addEventListener('resize', function () {
+      // after MapLibre has resized itself; changing limits inside its own
+      // resize event hung the page
+      setTimeout(function () {
+        WORLD.zoom = worldZoom();
+        map.setMinZoom(WORLD.zoom);
+        updateViewButton();
+      }, 0);
+    });
   }
+
+  function paint(id, prop, v) { map.setPaintProperty(id, prop, v); }
+
+  // Diagonal hatch for occupied territory. The colour is baked into the image,
+  // so it is redrawn whenever the theme or the disputed style changes.
+  function setHatch(color) {
+    var n = 16, c = document.createElement('canvas');
+    c.width = c.height = n;
+    var x = c.getContext('2d');
+    x.strokeStyle = color; x.lineWidth = 2.2; x.lineCap = 'square';
+    [-n, 0, n].forEach(function (o) {
+      x.beginPath(); x.moveTo(o, n); x.lineTo(o + n, 0); x.stroke();
+    });
+    var img = x.getImageData(0, 0, n, n);
+    if (map.hasImage('px-hatch')) map.updateImage('px-hatch', img);
+    else map.addImage('px-hatch', img, { pixelRatio: 2 });
+    paint('bd-area-occupied', 'fill-pattern', 'px-hatch');
+  }
+  function show(id, on) { map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }
 
   /* ── treatment ────────────────────────────────────────────────────── */
 
@@ -186,138 +256,154 @@
     var t = TREAT[key], L = t.layers;
     var r = document.documentElement.style;
     r.setProperty('--map-ocean', t.ocean);
-    r.setProperty('--map-land', L.landFill ? t.land : 'none');
-    r.setProperty('--map-land-lit', t.landLit);
-    r.setProperty('--map-border', t.border);
     r.setProperty('--map-ink', t.ink);
     r.setProperty('--map-ink-muted', t.inkMuted);
     for (var i = 1; i <= 5; i++) r.setProperty('--sev-' + i, t.sev[i]);
     document.documentElement.setAttribute('data-ground', t.ground);
-    gOcean.setAttribute('fill', t.ocean);
-    // the page behind the plate takes the deepest band, so the edges read as ocean
+    // the space around the globe takes the deepest band, so it reads as depth
     r.setProperty('--map-void', L.bathyFill ? L.bathyFill[L.bathyFill.length - 1] : t.ocean);
 
-    gBathy.forEach(function (g, i) {
-      var asFill = !!L.bathyFill;
-      var asLine = !!L.bathyLine && (!L.bathyLineAt || L.bathyLineAt.indexOf(i) !== -1);
-      g.style.display = (asFill || asLine) ? '' : 'none';
-      g.setAttribute('fill', asFill ? L.bathyFill[i] : 'none');
-      g.setAttribute('stroke', asLine ? L.bathyLine : 'none');
-      g.setAttribute('stroke-width', asLine ? (L.bathyLineWidth || 0.35) : 0);
-      g.setAttribute('stroke-opacity', asLine ? (L.bathyLineOpacity || 0.8) : 0);
-    });
+    paint('ocean', 'background-color', t.ocean);
 
-    gCountries.setAttribute('stroke-width', L.landFill ? 0.35 : 0.5);
-    gDisputed.style.display = state.disputed ? '' : 'none';
+    for (var b = 0; b < N_BATHY; b++) {
+      var asFill = !!L.bathyFill;
+      var asLine = !!L.bathyLine && (!L.bathyLineAt || L.bathyLineAt.indexOf(b) !== -1);
+      show('bathy-fill-' + b, asFill);
+      show('bathy-line-' + b, asLine);
+      if (asFill) paint('bathy-fill-' + b, 'fill-color', L.bathyFill[b]);
+      if (asLine) {
+        paint('bathy-line-' + b, 'line-color', L.bathyLine);
+        paint('bathy-line-' + b, 'line-width', (L.bathyLineWidth || 0.35) * 2);
+        paint('bathy-line-' + b, 'line-opacity', L.bathyLineOpacity || 0.8);
+      }
+    }
+
+    show('land', L.landFill);
+    if (L.landFill) paint('land', 'fill-color', t.land);
+    paint('land-lit', 'fill-color', t.landLit);
+    paint('border', 'line-color', t.border);
+    paint('border', 'line-width', L.landFill ? 0.7 : 1);
+
+    var lakeFill = L.lakeFill && L.lakeFill !== 'none';
+    show('lakes', lakeFill);
+    if (lakeFill) paint('lakes', 'fill-color', L.lakeFill);
+    paint('lakes-line', 'line-color', L.lakeStroke);
+    paint('lakes-line', 'line-width', 0.6);
+
+    show('rivers', !!L.rivers);
+    if (L.rivers) {
+      paint('rivers', 'line-color', L.rivers);
+      paint('rivers', 'line-width', (L.riverWidth || 0.4) * 2);
+      // Rivers stay out of the world and region views, where a thin blue-grey
+      // line reads as a border, and fade in dimmer than borders once zoomed in.
+      paint('rivers', 'line-opacity', ['interpolate', ['linear'], ['zoom'], 4.1, 0, 5, 0.55]);
+    }
+
+    showDisputed();
     applyDisputedStyle(state.disputedStyle);
 
-    gLakes.setAttribute('fill', L.lakeFill);
-    gLakes.setAttribute('stroke', L.lakeStroke);
-    gLakes.setAttribute('stroke-width', 0.3);
-    gRivers.style.display = L.rivers ? '' : 'none';
-    if (L.rivers) {
-      gRivers.firstChild.setAttribute('stroke', L.rivers);
-      gRivers.firstChild.setAttribute('stroke-width', L.riverWidth || 0.4);
-      gRivers.firstChild.setAttribute('stroke-opacity', 0.85);
-    }
-
-    if (initial) {
-      var z = window.PX_START_VIEW;
-      view.w = z.w;
-      view.h = view.w / aspect();
-      view.x = z.cx - view.w / 2;
-      view.y = z.cy - view.h / 2;
-    }
+    if (initial) map.jumpTo({ center: START.center, zoom: START.zoom });
     buildLegend();
-    applyView();
+    drawMarkers();
+    cullMarkers();
+    drawLabels();
   }
-
 
   /* ── markers ──────────────────────────────────────────────────────── */
 
+  /* Each marker is drawn around its own origin and pinned to lon/lat by MapLibre,
+     so it keeps a constant size on screen and fades when the globe turns it away. */
   function drawMarkers() {
-    if (!gMarks) return;
-    gMarks.textContent = '';
-    var k = view.w / BASE.w;                 // keep marks constant on screen
+    if (!map) return;
     var S = sev();
     var vis = {}; visibleEvents().forEach(function (e) { vis[e.id] = true; });
 
     EVENTS.forEach(function (ev) {
-      var r = radius(ev) * k, col = S[ev.sev];
-      var g = el('g', { class: 'mk' }, gMarks);
-      g.dataset.id = ev.id;
-      if (!vis[ev.id]) g.classList.add('dim');
-      if (state.selected === ev.id) g.classList.add('is-selected');
-      if (state.hover === ev.id) g.classList.add('is-hover');
+      var r = radius(ev), col = S[ev.sev];
+      var g = marks[ev.id].g;
+      g.textContent = '';
+      g.classList.toggle('dim', !vis[ev.id]);
+      g.classList.toggle('is-selected', state.selected === ev.id);
+      g.classList.toggle('is-hover', state.hover === ev.id);
 
-      el('circle', { class: 'sel', cx: ev.x, cy: ev.y, r: r + 7 * k, 'stroke-width': 1.6 * k }, g);
+      el('circle', { class: 'sel', cx: 0, cy: 0, r: r + 7, 'stroke-width': 1.6 }, g);
 
       var unreported = null;
       var L = ev.cov[state.pair[0]], R = ev.cov[state.pair[1]];
 
       if (encoding() === 'fill') {
         var cov = ev.cov[state.single];
-        el('circle', { cx: ev.x, cy: ev.y, r: r, fill: col, 'fill-opacity': .12,
-                       stroke: col, 'stroke-width': 1.4 * k, 'stroke-opacity': .75,
-                       'stroke-dasharray': cov <= 0.005 ? (2.5 * k) + ' ' + (2.5 * k) : 'none' }, g);
-        if (cov > 0.005) el('path', { d: discFill(ev.x, ev.y, r, cov), fill: col }, g);
+        el('circle', { cx: 0, cy: 0, r: r, fill: col, 'fill-opacity': .12,
+                       stroke: col, 'stroke-width': 1.4, 'stroke-opacity': .75,
+                       'stroke-dasharray': cov <= 0.005 ? '2.5 2.5' : 'none' }, g);
+        if (cov > 0.005) el('path', { d: discFill(0, 0, r, cov), fill: col }, g);
         if (cov <= BLIND) unreported = pName(state.single) + ': none';
 
       } else {
-        el('circle', { cx: ev.x, cy: ev.y, r: r, fill: col, 'fill-opacity': .12,
-                       stroke: col, 'stroke-width': 1.4 * k, 'stroke-opacity': .75 }, g);
-        if (L > 0.005) el('path', { d: halfFill(ev.x, ev.y, r, L, -1), fill: col }, g);
-        if (R > 0.005) el('path', { d: halfFill(ev.x, ev.y, r, R, 1), fill: col }, g);
-        el('line', { x1: ev.x, y1: ev.y - r, x2: ev.x, y2: ev.y + r,
-                     stroke: TREAT[state.treatment].ocean, 'stroke-width': 1.4 * k, 'stroke-opacity': .9 }, g);
+        el('circle', { cx: 0, cy: 0, r: r, fill: col, 'fill-opacity': .12,
+                       stroke: col, 'stroke-width': 1.4, 'stroke-opacity': .75 }, g);
+        if (L > 0.005) el('path', { d: halfFill(0, 0, r, L, -1), fill: col }, g);
+        if (R > 0.005) el('path', { d: halfFill(0, 0, r, R, 1), fill: col }, g);
+        el('line', { x1: 0, y1: -r, x2: 0, y2: r,
+                     stroke: TREAT[state.treatment].ocean, 'stroke-width': 1.4, 'stroke-opacity': .9 }, g);
         if (Math.abs(L - R) > 0.25) {
-          el('circle', { class: 'halo', cx: ev.x, cy: ev.y, r: r + 4.5 * k,
-                         'stroke-width': k, 'stroke-dasharray': (2 * k) + ' ' + (3 * k) }, g);
+          el('circle', { class: 'halo', cx: 0, cy: 0, r: r + 4.5,
+                         'stroke-width': 1, 'stroke-dasharray': '2 3' }, g);
         }
         if (L <= BLIND || R <= BLIND) unreported = pName(state.pair[L <= BLIND ? 0 : 1]) + ': none';
-
       }
 
-      var hit = el('circle', { class: 'hit', cx: ev.x, cy: ev.y, r: Math.max(r + 10 * k, 17 * k) }, g);
+      var hit = el('circle', { class: 'hit', cx: 0, cy: 0, r: Math.max(r + 10, 17) }, g);
       hit.setAttribute('tabindex', '0');
       hit.setAttribute('role', 'button');
       hit.setAttribute('aria-label', ev.name + ', ' + ev.where + ', severity ' + ev.sev + ' of 5');
 
-      var t = el('text', { class: 'name', x: ev.x, y: ev.y - r - 10 * k, 'text-anchor': 'middle' }, g);
-      t.style.fontSize = (11 * k) + 'px';
-      t.style.strokeWidth = (3.5 * k) + 'px';
-      t.textContent = ev.name;
-
+      el('text', { class: 'name', x: 0, y: -r - 10, 'text-anchor': 'middle' }, g).textContent = ev.name;
       if (unreported) {
-        var tg = el('text', { class: 'tag', x: ev.x, y: ev.y + r + 14 * k, 'text-anchor': 'middle' }, g);
-        tg.style.fontSize = (9 * k) + 'px';
-        tg.style.strokeWidth = (3 * k) + 'px';
-        tg.textContent = unreported;
+        el('text', { class: 'tag', x: 0, y: r + 14, 'text-anchor': 'middle' }, g).textContent = unreported;
       }
     });
 
     litCountries();
   }
 
+  // A marker on the far side of the globe must not be visible, clickable or
+  // reachable by Tab; MapLibre's own fade leaves it interactive.
+  function cullMarkers() {
+    for (var k in marks) {
+      var m = marks[k];
+      m.wrap.style.visibility = facing(m.ev.lon, m.ev.lat) ? '' : 'hidden';
+    }
+  }
+
   function litCountries() {
     var s = state.selected && eventById(state.selected);
-    var isos = s ? s.iso : [];
-    Array.prototype.forEach.call(gCountries.children, function (p) {
-      p.classList.toggle('lit', isos.indexOf(p.dataset.iso) !== -1);
-    });
+    map.setFilter('land-lit', ['in', ['get', 'iso'], ['literal', s ? s.iso : []]]);
   }
 
   /* ── place labels ─────────────────────────────────────────────────── */
 
-  /* Greedy placement: walk candidates in priority order and drop any whose box
-     overlaps one already placed. Cheap, stable, and good enough at this density.
-     Recomputed on every view change because what fits depends on the zoom. */
+  // false when the globe has turned this point to the far side
+  function facing(lon, lat) {
+    var t = map.transform;
+    return !(t && t.isLocationOccluded && t.isLocationOccluded(new maplibregl.LngLat(lon, lat)));
+  }
+
+  /* Greedy placement in screen pixels: walk candidates in priority order and drop
+     any whose box overlaps one already placed. Cheap, stable, and good enough at
+     this density. Recomputed on every map move because what fits depends on the
+     zoom, and because the overlay is not transformed with the map. */
   function drawLabels() {
+    if (!gLabels) return;
     gLabels.textContent = '';
     if (!state.labels) return;
     var L = window.PX_LABELS;
-    var k = view.w / BASE.w;                   // viewBox units per on-screen unit
-    var z = 1 / k;                             // zoom factor, 1 at world view
+    var W = mapEl.clientWidth, H = mapEl.clientHeight;
+    // Zoom factor on the old flat-plate scale — 1 when the whole world spans the
+    // stage — so the label thresholds and area priorities in labels.js still
+    // apply. A globe shows 180° across a diameter of worldWidth/π, so the
+    // equivalent flat world is 2/π as wide as MapLibre's.
+    var z = 512 * Math.pow(2, map.getZoom()) / W * (2 / Math.PI);
     var placed = [];
 
     function fits(x, y, w, h) {
@@ -328,126 +414,96 @@
       }
       return true;
     }
-    function inView(x, y, pad) {
-      return x > view.x - pad && x < view.x + view.w + pad &&
-             y > view.y - pad && y < view.y + view.h + pad;
+    function at(lon, lat, pad) {
+      if (!facing(lon, lat)) return null;
+      var p = map.project([lon, lat]);
+      return (p.x > -pad && p.x < W + pad && p.y > -pad && p.y < H + pad) ? p : null;
     }
 
     // tracked events claim their space first — nothing may cover a marker, and a
     // selected or hovered event also shows its own name, which needs the room
     EVENTS.forEach(function (ev) {
-      var r = (6 + ev.sev * 2.0) * k;
+      var p = at(ev.lon, ev.lat, 60);
+      if (!p) return;
+      var r = radius(ev);
       var named = ev.id === state.selected || ev.id === state.hover;
-      var w = named ? Math.max(r * 2.6, ev.name.length * 11 * k * 0.6) : r * 2.6;
-      placed.push({ x: ev.x, y: ev.y - (named ? r * 0.9 : 0), w: w, h: r * (named ? 5.2 : 3.4) });
+      var w = named ? Math.max(r * 2.6, ev.name.length * 11 * 0.6) : r * 2.6;
+      placed.push({ x: p.x, y: p.y - (named ? r * 0.9 : 0), w: w, h: r * (named ? 5.2 : 3.4) });
     });
 
     // `adv` is average advance per character as a fraction of font size, including
     // letter-spacing. Country labels are tracked out 0.16em, so a naive 0.52
     // underestimates their width badly and lets neighbours overlap.
-    function add(text, x, y, size, cls, dot, adv) {
+    function add(text, lon, lat, size, cls, dot, adv) {
       var w = text.length * size * adv, h = size * 1.3;
-      if (!inView(x, y, w)) return;
-      if (!fits(x, y, w, h)) return;
-      placed.push({ x: x, y: y, w: w + size * 0.5, h: h + size * 0.4 });
-      var t = el('text', { class: cls, x: x, y: y + (dot ? size * 1.15 : size * 0.34),
+      var p = at(lon, lat, w);
+      if (!p || !fits(p.x, p.y, w, h)) return;
+      placed.push({ x: p.x, y: p.y, w: w + size * 0.5, h: h + size * 0.4 });
+      var t = el('text', { class: cls, x: p.x, y: p.y + (dot ? size * 1.15 : size * 0.34),
                            'text-anchor': 'middle' }, gLabels);
       t.style.fontSize = size + 'px';
       t.style.strokeWidth = (size * 0.28) + 'px';
       t.textContent = text;
-      if (dot) el('circle', { class: 'city-dot', cx: x, cy: y, r: size * 0.22 }, gLabels);
+      if (dot === 'claim') {
+        var d = size * 0.42;
+        el('path', { class: 'claim-pt', d: 'M' + p.x + ' ' + (p.y - d) + 'l' + d + ' ' + d +
+                     'l' + -d + ' ' + d + 'l' + -d + ' ' + -d + 'Z' }, gLabels);
+      } else if (dot) el('circle', { class: 'city-dot', cx: p.x, cy: p.y, r: size * 0.22 }, gLabels);
     }
 
     // countries first: bigger polygon wins the space
     if (z >= 1.35) {
-      var cSize = Math.max(6.5, Math.min(11, 5.5 + z * 0.55)) * k;
+      var cSize = Math.max(6.5, Math.min(11, 5.5 + z * 0.55));
       L.countries.forEach(function (c) {
         if (c.a < 120 / (z * z)) return;        // small countries only once zoomed in
         // short form while space is tight; the full name once there is room for it
         var text = (c.s && z < 4.2) ? c.s : c.n;
-        add(text.toUpperCase(), c.x, c.y, cSize, 'lbl-country', false, 0.74);
+        add(text.toUpperCase(), c.lon, c.lat, cSize, 'lbl-country', false, 0.74);
+      });
+    }
+    // disputed and breakaway territories, named once there is room to tell them
+    // apart from the states around them
+    var dSize = Math.max(6, Math.min(9.5, 4.8 + z * 0.4));
+    if (state.disputed && z >= 3.4) {
+      window.PX_DISPUTED.areaLabels.forEach(function (a) {
+        // occupied land says so in its name; the hatch alone needs the key
+        add(a.k === 'occupied' || a.k === 'unclaimed' ? a.n + ' (' + a.k + ')' : a.n, a.lon, a.lat, dSize,
+            'lbl-disputed', false, 0.6);
+      });
+    }
+    // island disputes too small to draw as land: an open diamond and a name
+    if (state.disputed && z >= 2.2) {
+      window.PX_DISPUTED.islands.forEach(function (a) {
+        add(a.n, a.lon, a.lat, dSize, 'lbl-disputed', 'claim', 0.6);
       });
     }
     // then cities, capitals and high-rank first
     if (z >= 2.6) {
-      var kSize = Math.max(5.5, Math.min(9, 4.5 + z * 0.4)) * k;
+      var kSize = Math.max(5.5, Math.min(9, 4.5 + z * 0.4));
       L.cities.forEach(function (c) {
         if (c.r > (c.c ? 6 : 3) + z * 0.5) return;
-        add(c.n, c.x, c.y, kSize, c.c ? 'lbl-capital' : 'lbl-city', true, 0.58);
+        add(c.n, c.lon, c.lat, kSize, c.c ? 'lbl-capital' : 'lbl-city', true, 0.58);
       });
     }
   }
 
-  /* ── pan, zoom, fly ───────────────────────────────────────────────── */
+  /* ── fly ──────────────────────────────────────────────────────────── */
 
-  svg.addEventListener('wheel', function (e) {
-    e.preventDefault();
-    var p = toView(e.clientX, e.clientY);
-    var newW = Math.min(Math.max(view.w * Math.exp(e.deltaY * 0.0016), BASE.w / MAX_ZOOM), BASE.w);
-    var ratio = newW / view.w;
-    view.x = p.x - (p.x - view.x) * ratio;
-    view.y = p.y - (p.y - view.y) * ratio;
-    view.w = newW;
-    applyView();
-  }, { passive: false });
-
-  var drag = null;
-  svg.addEventListener('pointerdown', function (e) {
-    if (e.target.closest('.mk')) return;
-    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
-    svg.setPointerCapture(e.pointerId);
-    svg.classList.add('grabbing');
-  });
-  svg.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    var s = drawnScale();
-    var dx = (e.clientX - drag.x) / s, dy = (e.clientY - drag.y) / s;
-    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
-    view.x = drag.vx - dx; view.y = drag.vy - dy;
-    applyView(false);
-  });
-  function endDrag(e) {
-    if (!drag) return;
-    if (e && e.pointerId != null && svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
-    var moved = drag.moved;
-    drag = null;
-    svg.classList.remove('grabbing');
-    drawMarkers(); drawLabels();
-    return moved;
-  }
-  svg.addEventListener('pointerup', endDrag);
-  svg.addEventListener('pointercancel', endDrag);
-
-  var tween = null;
-  function flyTo(target, ms) {
-    if (tween) cancelAnimationFrame(tween);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      view.x = target.x; view.y = target.y; view.w = target.w; applyView(); return;
-    }
-    var from = { x: view.x, y: view.y, w: view.w }, t0 = performance.now();
-    (function step(now) {
-      var t = Math.min((now - t0) / ms, 1), e = 1 - Math.pow(1 - t, 3);
-      view.x = from.x + (target.x - from.x) * e;
-      view.y = from.y + (target.y - from.y) * e;
-      view.w = from.w + (target.w - from.w) * e;
-      applyView();
-      tween = t < 1 ? requestAnimationFrame(step) : null;
-    })(performance.now());
-  }
+  // MapLibre skips the animation itself under prefers-reduced-motion.
   function frameEvent(ev) {
-    var w = BASE.w / 3.4, hh = w / aspect();
-    // bias left so the drawer does not cover the event
-    flyTo({ x: ev.x - w * 0.36, y: ev.y - hh / 2, w: w }, 500);
+    // offset left so the drawer does not cover the event
+    map.flyTo({ center: [ev.lon, ev.lat], zoom: 3.6, duration: 700,
+                offset: [-byId('drawer').offsetWidth / 2, 0] });
   }
 
+  function isWorldView() { return map.getZoom() < WORLD.zoom + 0.35; }
+  function updateViewButton() {
+    byId('reset-view').textContent = isWorldView() ? 'Back to region' : 'World view';
+  }
   byId('reset-view').addEventListener('click', function () {
-    var world = view.w < BASE.w - 0.5;
-    if (world) flyTo({ x: 0, y: (BASE.h - BASE.w / aspect()) / 2, w: BASE.w }, 460);
-    else {
-      var z = window.PX_START_VIEW, w = z.w, hh = w / aspect();
-      flyTo({ x: z.cx - w / 2, y: z.cy - hh / 2, w: w }, 460);
-    }
-    byId('reset-view').textContent = world ? 'Back to region' : 'World view';
+    map.flyTo(isWorldView()
+      ? { center: START.center, zoom: START.zoom, duration: 700 }
+      : { center: WORLD.center, zoom: WORLD.zoom, duration: 700 });
   });
 
   /* ── tooltip ──────────────────────────────────────────────────────── */
@@ -702,36 +758,34 @@
     var was = state.hover;
     state.hover = id;
     if (was !== id) drawLabels();
-    Array.prototype.forEach.call(gMarks.children, function (g) {
-      g.classList.toggle('is-hover', g.dataset.id === id);
-    });
+    for (var k in marks) marks[k].g.classList.toggle('is-hover', k === id);
     Array.prototype.forEach.call(dBody.querySelectorAll('.row'), function (r) {
       r.classList.toggle('is-hover', r.dataset.id === id);
     });
   }
 
-  svg.addEventListener('click', function (e) {
+  mapEl.addEventListener('click', function (e) {
     var g = e.target.closest('.mk');
     if (!g) return;
     select(g.dataset.id === state.selected ? null : g.dataset.id, true);
   });
-  svg.addEventListener('mousemove', function (e) {
+  mapEl.addEventListener('mousemove', function (e) {
     var g = e.target.closest('.mk');
     if (g) {
       if (state.hover !== g.dataset.id) setHover(g.dataset.id);
       showTip(eventById(g.dataset.id), e.clientX, e.clientY);
     } else if (state.hover) { setHover(null); hideTip(); }
   });
-  svg.addEventListener('mouseleave', function () { setHover(null); hideTip(); });
-  svg.addEventListener('focusin', function (e) {
+  mapEl.addEventListener('mouseleave', function () { setHover(null); hideTip(); });
+  mapEl.addEventListener('focusin', function (e) {
     var g = e.target.closest('.mk');
     if (!g) return;
     setHover(g.dataset.id);
     var b = e.target.getBoundingClientRect();
     showTip(eventById(g.dataset.id), b.left + b.width / 2, b.top + b.height / 2);
   });
-  svg.addEventListener('focusout', function () { hideTip(); });
-  svg.addEventListener('keydown', function (e) {
+  mapEl.addEventListener('focusout', function () { hideTip(); });
+  mapEl.addEventListener('keydown', function (e) {
     var g = e.target.closest('.mk');
     if (g && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -850,7 +904,8 @@
   byId('toggle-disputed').addEventListener('click', function () {
     state.disputed = !state.disputed;
     this.setAttribute('aria-pressed', String(state.disputed));
-    gDisputed.style.display = state.disputed ? '' : 'none';
+    showDisputed();
+    drawLabels();
   });
 
   byId('toggle-labels').addEventListener('click', function () {
@@ -868,13 +923,35 @@
 
   // type and density are user settings, not decisions to close — both scored 90
   // and round 2 asked for type to be switchable too
+  var AREA_LINES = ['bd-line-unclaimed', 'bd-line-claim', 'bd-line-breakaway', 'bd-line-state', 'bd-line-occupied'];
+  function showDisputed() {
+    ['bd-disputed', 'bd-control', 'bd-area', 'bd-area-occupied'].concat(AREA_LINES).forEach(function (id) {
+      show(id, state.disputed);
+    });
+    byId('legend-disputed').hidden = !state.disputed;
+  }
+
   function applyDisputedStyle(key) {
     state.disputedStyle = key;
-    gDisputed.setAttribute('data-style', key);
     var t = TREAT[state.treatment];
-    var neutral = key === 'neutral';
-    gDisputed.querySelector('.bd-disputed').setAttribute('stroke', neutral ? t.ink : t.disputed);
-    gDisputed.querySelector('.bd-control').setAttribute('stroke', neutral ? t.inkMuted : t.control);
+    var neutral = key === 'neutral', strong = key === 'strong';
+    paint('bd-disputed', 'line-color', neutral ? t.ink : t.disputed);
+    var areaInk = neutral ? t.ink : t.disputed;
+    // land nobody claims is not in dispute, so it stays out of the dispute colour
+    paint('bd-area', 'fill-color', ['match', ['get', 'k'], 'unclaimed', t.inkMuted, areaInk]);
+    setHatch(areaInk);
+    paint('bd-area-occupied', 'fill-opacity', strong ? 0.75 : neutral ? 0.4 : 0.55);
+    AREA_LINES.forEach(function (id) {
+      paint(id, 'line-color', id === 'bd-line-unclaimed' ? t.inkMuted : areaInk);
+      paint(id, 'line-width', (strong ? 1.4 : 0.9) * (id === 'bd-line-occupied' ? 1.25 : 1));
+      paint(id, 'line-opacity', strong ? 1 : neutral ? 0.7 : 0.9);
+    });
+    document.documentElement.style.setProperty('--map-disputed', areaInk);
+    paint('bd-control', 'line-color', neutral ? t.inkMuted : t.control);
+    paint('bd-disputed', 'line-width', strong ? 1.7 : 1.1);
+    paint('bd-control', 'line-width', strong ? 1.6 : 1.1);
+    paint('bd-disputed', 'line-opacity', strong ? 1 : neutral ? 0.7 : 0.9);
+    paint('bd-control', 'line-opacity', strong ? 0.95 : neutral ? 0.55 : 0.75);
   }
 
   function buildDisplay() {
@@ -944,18 +1021,16 @@
   /* ── boot ─────────────────────────────────────────────────────────── */
 
   buildMap();
-  if (LAB.get('type')) document.documentElement.setAttribute('data-type', LAB.get('type'));
-  if (LAB.get('disputed')) state.disputedStyle = LAB.get('disputed');
-  applyTreatment(state.treatment, true);
-  buildDisplay();
-  renderPersp();
-  renderDrawer();
-  updateStatus();
-  LAB.mount(byId('lab'), byId('toast'), applyOption);
-
-  addEventListener('resize', function () {
-    if (view.w >= BASE.w - 0.5) { view.h = view.w / aspect(); view.y = (BASE.h - view.h) / 2; }
-    applyView();
+  // Layers cannot be painted until the style has loaded.
+  map.on('load', function () {
+    if (LAB.get('type')) document.documentElement.setAttribute('data-type', LAB.get('type'));
+    if (LAB.get('disputed')) state.disputedStyle = LAB.get('disputed');
+    applyTreatment(state.treatment, true);
+    buildDisplay();
+    renderPersp();
+    renderDrawer();
+    updateStatus();
+    updateViewButton();
+    LAB.mount(byId('lab'), byId('toast'), applyOption);
   });
-  byId('reset-view').textContent = 'World view';
 })();
