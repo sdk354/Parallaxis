@@ -209,3 +209,27 @@ remains in place.
 5. Verify the 15–20 citations the proposal will actually use.
 6. Name a publication venue and backwards-plan the submission date.
 7. Post-May-2026 literature sweep — **after** the proposal.
+
+## Decisions — 2026-11-17
+
+1. **App stack: FastAPI over the existing Postgres database, with the prototype's
+   plain HTML/CSS/JS front end as the real front end.** No framework rewrite. The
+   front end reads from the API instead of `prototype/js/data.js` fixtures.
+   Rationale: the pipeline is already Python, the prototype already works, and
+   Final Product carries 60 of 100 coursework marks. Closes open task 2.
+2. **Council models: undecided, pending a small test.** Candidate open-weight
+   models of US, Chinese and European origin are to be run locally over a handful
+   of real ingested articles, comparing speed and output quality, before the set
+   is fixed. No models are installed yet.
+3. **Coordinator email: dropped.** The questions (deliverable deadlines, the FYP
+   Handbook, ethics approval, annotator availability, publication venue) will be
+   put to the supervisor in person instead. Until then they remain unknown and
+   planning continues on the phase dates above.
+4. **Codebook taxonomy (IPTC Media Topics or GDELT CAMEO): to be put to the
+   supervisor.** Not decided.
+5. **Base map rule:** contested land follows the UN position where one exists,
+   otherwise effective control; the base map shows status and never moving lines
+   of military control. Detail in `prototype/README.md`.
+6. **Outlet permissions are decided by hand, per outlet,** from a survey of feeds
+   and robots.txt (`evidence/outlet-survey-2026-11-17.csv`), with an automatic
+   runtime check as a safety net only.
