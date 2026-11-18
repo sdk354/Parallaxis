@@ -20,3 +20,6 @@ venv/
 data/
 !.env.example
 prototype/tools/.cache/
+
+# council test: article text is held for analysis only, never committed
+experiments/council_test/data/
