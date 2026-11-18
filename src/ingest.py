@@ -2,8 +2,12 @@
 
 Compliance (data-sources-compliance.md §4-§6):
   - RSS only. Feeds are published for automated consumption.
-  - Named, contactable User-Agent on every request.
-  - CRAWL_DELAY seconds between requests to the same host.
+  - Named, contactable User-Agent on every request, feeds and articles alike.
+  - CRAWL_DELAY seconds between requests to the same host, or the outlet's own
+    Crawl-delay where that is longer.
+  - An article page is fetched only if the outlet's robots.txt allows it
+    (src/robots.py). Where it does not, or the file cannot be read, the
+    headline and summary from the feed are still stored, without the text.
   - Body text stored for analysis only; never re-served.
 
 Usage:
@@ -17,12 +21,15 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
+import requests
 import trafilatura
 from dotenv import load_dotenv
 
 from db import connect, seed_outlets
+from robots import Robots
 
 load_dotenv()
 UA = os.getenv("USER_AGENT", "ParallaxisBot/0.1")
@@ -37,19 +44,33 @@ def published_dt(entry):
     return None
 
 
+# Query parameters that track where a click came from and are not part of the
+# article's address. Feeds add them; several outlets' robots.txt disallows
+# addresses that carry them (Al Jazeera `/*?traffic_source=`, RT `*?`).
+TRACKING = ("utm_", "traffic_source", "fbclid", "gclid", "at_medium", "at_campaign",
+            "at_custom", "ref", "source", "cmp", "ito")
+
+
+def clean_url(url):
+    p = urlsplit(url.strip())
+    keep = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
+            if not k.lower().startswith(TRACKING)]
+    return urlunsplit((p.scheme, p.netloc, p.path, urlencode(keep), ""))
+
+
 def fetch_body(url):
-    """Return (text, ok). Failure is normal — paywalls, JS pages, timeouts."""
+    """Return (text, ok). Failure is normal: paywalls, JS pages, timeouts."""
     try:
-        html = trafilatura.fetch_url(url)
-        if not html:
+        r = requests.get(url, headers={"User-Agent": UA}, timeout=30)
+        if r.status_code != 200:
             return None, False
-        text = trafilatura.extract(html, include_comments=False, include_tables=False)
+        text = trafilatura.extract(r.text, include_comments=False, include_tables=False)
         return (text, True) if text else (None, False)
-    except Exception:
+    except requests.RequestException:
         return None, False
 
 
-def ingest_outlet(conn, outlet, with_body=True):
+def ingest_outlet(conn, outlet, robots, with_body=True):
     oid, slug, feed_url = outlet["id"], outlet["slug"], outlet["feed_url"]
     with conn.cursor() as cur:
         cur.execute("INSERT INTO ingest_runs (outlet_id) VALUES (%s) RETURNING id", (oid,))
@@ -58,26 +79,33 @@ def ingest_outlet(conn, outlet, with_body=True):
 
     feed = feedparser.parse(feed_url, agent=UA)
     entries = feed.entries or []
-    inserted = skipped = errors = 0
+    inserted = skipped = errors = closed = 0
     note = None
     if getattr(feed, "bozo", 0) and not entries:
         note = str(getattr(feed, "bozo_exception", "feed parse failed"))[:200]
 
     for e in entries:
-        url = (e.get("link") or "").strip()
-        if not url:
+        raw = (e.get("link") or "").strip()
+        if not raw:
             errors += 1
             continue
+        url = clean_url(raw)
         with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM articles WHERE url = %s", (url,))
+            # rows stored before links were cleaned still carry the tracked address
+            cur.execute("SELECT 1 FROM articles WHERE url = %s OR url = %s", (url, raw))
             if cur.fetchone():
                 skipped += 1
                 continue
 
         body, ok = (None, False)
         if with_body:
-            body, ok = fetch_body(url)
-            time.sleep(DELAY)
+            permitted, why = robots.check(url)
+            if permitted:
+                body, ok = fetch_body(url)
+                time.sleep(robots.crawl_delay(url))
+            else:
+                closed += 1
+                note = note or why
 
         try:
             with conn.cursor() as cur:
@@ -97,6 +125,8 @@ def ingest_outlet(conn, outlet, with_body=True):
             errors += 1
             note = note or str(ex)[:200]
 
+    if closed:
+        note = "%d without text: %s" % (closed, note)
     with conn.cursor() as cur:
         cur.execute(
             """UPDATE ingest_runs
@@ -137,8 +167,9 @@ def main():
         print(f"{'outlet':<16}{'perspective':<12}{'feed':>6}{'new':>6}{'dup':>6}{'err':>6}")
         print("-" * 52)
         totals = [0, 0, 0, 0]
+        robots = Robots(UA, DELAY)
         for o in outlets:
-            n, ins, skip, err, note = ingest_outlet(conn, o, with_body=not a.no_body)
+            n, ins, skip, err, note = ingest_outlet(conn, o, robots, with_body=not a.no_body)
             totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
             print(f"{o['slug']:<16}{o['perspective']:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
                   + (f"  {note}" if note else ""))
