@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Sitemap: https://batimes.com.ar/sitemap
+Sitemap: https://batimes.com.ar/feed
+Crawl-delay: 10

@@ -1,0 +1,44 @@
+User-agent: Yandex
+Disallow: /inotv/print
+Disallow: /search
+Disallow: *?
+Disallow: /c/
+Disallow: /nbc/
+Disallow: /nbc-stats/
+Disallow: /amp*
+Disallow: /quiz/*
+Allow: *css?
+Allow: /static/fonts/icon/
+Allow: /static/css/
+Allow: /static/js/
+Host: https://russian.rt.com
+
+User-agent: Googlebot
+Disallow: /inotv/print
+Disallow: /search
+Disallow: /c/
+Disallow: /nbc/
+Disallow: /nbc-stats/
+Disallow: *?
+Disallow: /widget/
+Disallow: /quiz/*
+Allow: *css?
+Allow: /static/fonts/icon/
+Allow: /static/css/
+Allow: /static/js/
+
+Sitemap: https://russian.rt.com/sitemap.xml
+
+User-agent: *
+Disallow: /inotv/print
+Disallow: /search
+Disallow: /c/
+Disallow: /nbc/
+Disallow: /nbc-stats/
+Disallow: *?
+Disallow: /widget/
+Disallow: /quiz/*
+Allow: *css?
+Allow: /static/fonts/icon/
+Allow: /static/css/
+Allow: /static/js/

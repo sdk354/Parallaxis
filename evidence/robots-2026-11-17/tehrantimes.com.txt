@@ -1,0 +1,34 @@
+User-agent: *
+
+Disallow: /search
+
+Sitemap: https://www.tehrantimes.com/sitemap/news/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/all/sitemap.xml
+
+Sitemap: https://www.tehrantimes.com/sitemap/2026/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2025/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2024/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2023/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2022/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2021/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2020/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2019/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2018/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2017/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2016/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2015/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2014/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2013/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2012/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2011/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2010/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2009/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2008/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2007/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2006/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2005/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2004/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2003/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2002/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2001/sitemap.xml
+Sitemap: https://www.tehrantimes.com/sitemap/2000/sitemap.xml

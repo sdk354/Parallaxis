@@ -1,0 +1,23 @@
+# www.robotstxt.org/
+# www.google.com/support/webmasters/bin/answer.py?hl=en&answer=156449
+User-agent: Googlebot
+Disallow: /api/weather/coords/
+User-agent: *
+Disallow: /api/
+Disallow: /media/Player6_0.swf*
+Disallow: js/main-*.js
+Disallow: js/streamsense-*.min.js
+Disallow: /modules
+Disallow: /plugin
+Disallow: /src
+Disallow: /handler
+Disallow: /utils
+Disallow: /lib
+Disallow: /helper
+Disallow: /update_
+Disallow: /instances
+Disallow: /dom
+Disallow: /class
+Disallow: /client
+
+Sitemap: https://www.africanews.com/sitemaps/en/sitemap.xml

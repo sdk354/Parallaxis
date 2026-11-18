@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+User-agent: Googlebot
+Allow: /
+User-agent: Slurp
+Allow: /
+User-Agent: msnbot
+Allow: /
+
+Sitemap: https://www.dailymirror.lk/sitemaps
+Crawl-delay: 3600

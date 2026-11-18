@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Sitemap: https://ndtv.in/newssitemap
+Sitemap: https://ndtv.in/sitemap.xml?yyyy=2026
+
+Disallow: /video/embed-player
+Disallow: *?pfrom=*
+Disallow: *#pfrom=*
+Disallow: *?utm*

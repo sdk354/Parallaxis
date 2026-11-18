@@ -1,0 +1,33 @@
+# *
+User-agent: *
+Allow: /
+
+# *
+User-agent: *
+Disallow: /tv-schedule
+Disallow: /tv-schedule/
+Disallow: /tv-schedule?*
+Disallow: /search
+Disallow: /search/
+Disallow: /search?*
+Disallow: /article-sitemap*
+Disallow: /topics-sitemap*
+Disallow: /channels-sitemap.xml
+Disallow: /articles-sitemap.xml
+Disallow: /_next/
+Disallow: *.png$
+Disallow: *.webp$
+Disallow: *.mp4$
+Disallow: *.svg
+Disallow: *.scss$
+Disallow: *.css$
+Disallow: *.js$
+Disallow: */amp/
+Disallow: */amp$
+
+# Host
+Host: https://www.trtworld.com
+
+# Sitemap
+Sitemap: https://www.trtworld.com/sitemap_index.xml
+Sitemap: https://www.trtworld.com/sitemap.xml

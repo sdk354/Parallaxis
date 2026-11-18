@@ -1,0 +1,8 @@
+User-agent: *
+Host: https://www.ukrinform.ua
+Sitemap: sitemap.xml
+Disallow: /redirect
+Disallow: /search
+Disallow: /counter
+Sitemap: https://www.ukrinform.ua/sitemap/last.xml
+Sitemap: https://www.ukrinform.ua/sitemap.xml

@@ -1,0 +1,18 @@
+# Arab News — https://www.arabnews.com
+# Allow search engines. Block training crawlers and non-content paths.
+
+User-agent: *
+Allow: /
+Allow: /_next/static/
+
+Disallow: /_next/
+Disallow: /api/
+Disallow: /preview
+Disallow: /search
+Disallow: /*&page=
+Disallow: /%7B%7B
+Disallow: /aggregate
+
+Sitemap: https://www.arabnews.com/sitemap.xml
+Sitemap: https://www.arabnews.com/news-sitemap.xml
+Sitemap: https://www.arabnews.com/googlenews.xml

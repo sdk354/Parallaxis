@@ -1,0 +1,35 @@
+User-agent: *
+  Disallow: /api/
+  Disallow: /hyper/
+  Disallow: /preview/
+  Disallow: /cdn-cgi/
+
+  User-agent: Twitterbot
+  Disallow:
+
+  User-agent: Yandex
+  Disallow: /api/
+  Disallow: /hyper/
+  Disallow: /preview/
+  Disallow: /cdn-cgi/
+  Clean-param: utm_source *
+  Clean-param: from *
+  Clean-param: fromtg *
+
+  Sitemap: https://novayagazeta.eu/feed/sitemap/pages.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/authors.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/topics.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/categories.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-daily.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-weekly.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-1.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-2.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-3.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-4.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-5.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-6.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-7.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-8.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-9.xml
+Sitemap: https://novayagazeta.eu/feed/sitemap/articles-10.xml
+  

@@ -1,0 +1,12 @@
+User-agent: *
+Disallow: /pdfServlet
+Disallow: /tools/search
+
+User-agent: grapeshot
+Disallow:
+
+Sitemap: https://english.alarabiya.net/sitemap.xml
+Sitemap: https://english.alarabiya.net/en-images-sitemap.xml
+Sitemap: https://english.alarabiya.net/en-videos-sitemap.xml
+Sitemap: https://english.alarabiya.net/en-news-sitemap.xml
+Sitemap: https://english.alarabiya.net/archive-sitemap/sitemap.xml

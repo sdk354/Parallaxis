@@ -1,0 +1,10 @@
+User-Agent: *
+Disallow: /search
+Disallow: /schedule
+Disallow: /c/
+Disallow: /nbc/
+Disallow: /nbc-stats/
+Host: arabic.rt.com
+
+Sitemap: https://rtarabic.com/rss/sitemap/
+Sitemap: https://rtarabic.com/sitemap.xml
