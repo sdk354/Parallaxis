@@ -153,11 +153,13 @@ css/fonts.css           @font-face declarations
 fonts/                  self-hosted woff2, latin subset
 vendor/                 MapLibre GL JS 5.24.1 (BSD-3-Clause), unmodified
 tools/build-geo.py      regenerates geo.js and disputed.js from Natural Earth
+tools/build-relief.py   regenerates relief.js from Natural Earth's relief rasters
 js/geo.js               Natural Earth as lon/lat GeoJSON, generated: 50m admin-0
                         borders, 50m lakes and rivers, 10m bathymetry in five
                         depth bands
 js/labels.js            label anchors (lon/lat), cities, conventional short forms
 js/disputed.js          contested boundary segments, classed by Natural Earth
+js/relief.js            terrain relief images for the lab's Terrain option (about 6 MB)
 js/map-treatments.js    the four map treatments
 js/data.js              event fixtures — the only file with invented content
 js/lab-rounds.js        round 1 and 2 baselines, kept verbatim

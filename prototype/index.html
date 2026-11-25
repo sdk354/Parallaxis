@@ -20,14 +20,11 @@
       <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
     </svg>
   </button>
-  <button class="rail-btn is-stub" title="Rhetoric analyser — not built yet" aria-label="Rhetoric analyser, not built yet">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 9h14M5 14h9M5 19h5"/></svg>
+  <button class="rail-btn" id="rail-events" title="Events" aria-label="Events list">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 10h14M5 15h14M5 20h9"/></svg>
   </button>
-  <button class="rail-btn is-stub" title="Verification — not built yet" aria-label="Verification, not built yet">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>
-  </button>
-  <button class="rail-btn is-stub" title="Trackers — not built yet" aria-label="Trackers, not built yet">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M2 21h20"/></svg>
+  <button class="rail-btn" id="rail-sources" title="Sources — the outlets behind the figures" aria-label="Sources">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>
   </button>
 
   <div class="rail-spacer"></div>
@@ -75,6 +72,14 @@
       <div class="seg" id="pick-theme" role="group" aria-label="Map theme"></div>
     </div>
     <div class="hud-row">
+      <span class="hud-label">Countries</span>
+      <div class="seg" id="pick-land" role="group" aria-label="Country tones"></div>
+    </div>
+    <div class="hud-row">
+      <span class="hud-label">Terrain</span>
+      <div class="seg" id="pick-relief" role="group" aria-label="Terrain"></div>
+    </div>
+    <div class="hud-row">
       <span class="hud-label">Type</span>
       <div class="seg" id="pick-type" role="group" aria-label="Type pairing"></div>
     </div>
@@ -87,22 +92,23 @@
   <!-- bottom-left: legend, collapsed by default -->
   <div class="hud hud-bl">
     <div class="legend-line">
-      <span>severity</span>
+      <span id="sev-key"><span>severity</span>
       <span class="sev-ramp" id="sev-ramp" aria-hidden="true"></span>
-      <span>1 → 5</span>
+      <span>1 → 5</span></span>
+      <span id="sev-none" hidden>severity not scored yet</span>
       <b id="status"></b>
-      <button class="hud-btn" id="legend-toggle" aria-expanded="true"
-              style="padding:3px 8px">Hide key</button>
+      <button class="hud-btn" id="legend-toggle" aria-expanded="false"
+              style="padding:3px 8px">What am I looking at?</button>
     </div>
-    <div class="legend-more open" id="legend-more">
+    <div class="legend-more" id="legend-more">
       <figure class="legend-ex" id="legend-example"></figure>
       <ul class="legend-disputed" id="legend-disputed" aria-label="Contested territory">
-        <li><i class="k-occupied"></i><span><b>Occupied or annexed</b> held by force, recognised as another state's</span></li>
-        <li><i class="k-state"></i><span><b>Partially recognised state</b> recognised by 10 or more UN members</span></li>
-        <li><i class="k-breakaway"></i><span><b>Breakaway</b> self-governing, recognised by few or none</span></li>
-        <li><i class="k-claim"></i><span><b>Disputed claim</b> run by one state, claimed by another</span></li>
-        <li><i class="k-unclaimed"></i><span><b>Unclaimed</b> no state claims it</span></li>
-        <li><i class="k-island"></i><span><b>Island dispute</b> too small to draw as land</span></li>
+        <li title="Held by force, recognised as another state's"><i class="k-occupied"></i><span>Occupied or annexed</span></li>
+        <li title="Recognised by 10 or more UN members"><i class="k-state"></i><span>Partially recognised state</span></li>
+        <li title="Self-governing, recognised by few or none"><i class="k-breakaway"></i><span>Breakaway</span></li>
+        <li title="Run by one state, claimed by another"><i class="k-claim"></i><span>Disputed claim</span></li>
+        <li title="No state claims it"><i class="k-unclaimed"></i><span>Unclaimed</span></li>
+        <li title="Too small to draw as land"><i class="k-island"></i><span>Island dispute</span></li>
       </ul>
     </div>
   </div>
@@ -146,6 +152,6 @@
 <script src="js/map-treatments.js"></script>
 <script src="js/lab-rounds.js"></script>
 <script src="js/lab.js"></script>
-<script src="js/app.js"></script>
+<script src="js/boot.js"></script>
 </body>
 </html>

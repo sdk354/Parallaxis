@@ -48,10 +48,34 @@ window.PX_LAB = (function () {
         { key: 'strong', name: 'Strong rose', note: 'Same colour, heavier weight and higher opacity.',
           since: { kind: 'new', what: 'If contested borders should be a headline feature rather than basemap detail.' } }
       ]
+    },
+    {
+      id: 'land',
+      title: 'Telling countries apart',
+      question: 'Switchable at runtime under Display. This scores which should be the default: one flat land tone, or countries told apart by shade without spending a hue.',
+      options: [
+        { key: 'flat', name: 'Flat', note: 'One land tone everywhere. Borders alone separate countries.',
+          since: { kind: 'new', what: 'The map as it has been. Listed so the alternative has something to be scored against.' } },
+        { key: 'tonal', name: 'Tonal', note: 'Seven close shades of the same land colour, assigned so no two neighbours share one.',
+          since: { kind: 'new', what: 'Separates countries by lightness only. No new hue, so severity and the contested-area rose keep their meaning.' } }
+      ]
+    },
+    {
+      id: 'relief',
+      title: 'Terrain',
+      question: 'Switchable at runtime under Display. This scores the default. Terrain explains a lot of conflict coverage (Kashmir, the Sahel, the Caucasus); how much colour may it spend?',
+      options: [
+        { key: 'off', name: 'None', note: 'No terrain. Land is a flat surface for the data to sit on.',
+          since: { kind: 'new', what: 'The map as it has been.' } },
+        { key: 'shade', name: 'Shaded relief', note: 'Light and shadow only, over the theme\u2019s own land colour. Mountains read as texture.',
+          since: { kind: 'new', what: 'Adds terrain without adding hue. Works on every theme.' } },
+        { key: 'natural', name: 'Natural colour', note: 'Land-cover colour as on a satellite-style map: green lowlands, tan desert, pale ice.',
+          since: { kind: 'new', what: 'Your suggestion. Most familiar, but its greens and tans share the screen with the severity ramp.' } }
+      ]
     }
   ];
 
-  var DEFAULTS = { type: 'b', disputed: 'rose' };
+  var DEFAULTS = { type: 'b', disputed: 'rose', land: 'flat', relief: 'off' };
 
   /* ── state ──────────────────────────────────────────────────────── */
 
@@ -71,7 +95,11 @@ window.PX_LAB = (function () {
   var state = (function load() {
     try {
       var raw = JSON.parse(localStorage.getItem(STORE));
-      if (raw && raw.rounds && raw.round) return raw;
+      if (raw && raw.rounds && raw.round) {
+        // axes added since this state was saved start at their defaults
+        raw.choice = Object.assign({}, DEFAULTS, raw.choice);
+        return raw;
+      }
     } catch (e) {}
     return fresh();
   })();
