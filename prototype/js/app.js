@@ -285,6 +285,12 @@
       // (label placement, marker spreading) until it lands. Rebuilding a
       // hundred outlined labels on each frame of a zoom is what made it choppy.
       if (gliding) return moveLabels();
+      if (spinning) {
+        // markers come round the limb as the globe turns, so spread them now and then
+        if (performance.now() - lastSpread > 500) { lastSpread = performance.now(); layoutMarkers(); }
+        if (performance.now() - lastPlaced > 200) drawLabels(); else moveLabels();
+        return;
+      }
       var zoomed = Math.abs(map.getZoom() - placedZoom) > 0.06;
       // re-spreading markers rebuilds them; doing it on every frame of a zoom
       // makes the move stutter, so it is rationed while the map is in motion
@@ -292,7 +298,17 @@
       if (zoomed || performance.now() - lastPlaced > 160) drawLabels();
       else moveLabels();
     });
-    map.on('moveend', function () { gliding = false; layoutMarkers(); drawLabels(); updateViewButton(); });
+    map.on('moveend', function () {
+      // each step of the idle spin ends a move; the move handler already keeps
+      // labels in step, so do none of the settling work sixty times a second
+      if (spinning) return;
+      gliding = false; layoutMarkers(); drawLabels(); updateViewButton();
+      // Arriving back at the whole-globe view sets it turning again. Only on
+      // arrival: staying there and dragging the globe about must not fight you.
+      var world = isWorldView();
+      if (world && !wasWorld && !state.selected) spin();
+      wasWorld = world;
+    });
     addEventListener('resize', function () {
       // after MapLibre has resized itself; changing limits inside its own
       // resize event hung the page
@@ -860,16 +876,20 @@
             offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2] });
   }
 
-  /* On load the globe turns slowly until the reader does anything at all: a
-     click, a scroll, a key, a touch. It never starts again by itself; a map
-     that moves while you are reading it is a nuisance. */
-  var spinning = false;
+  /* The whole-globe view turns slowly: on load, and again whenever the reader
+     zooms back out to it. Anything the reader does stops it at once (a click,
+     a scroll, a key, a touch), and it does not restart until they leave that
+     view and come back, so it never moves under someone who is reading it. */
+  var spinning = false, wasWorld = true;
   function spin() {
+    if (spinning) return;
     var DEG_PER_SEC = 1.5, last = performance.now();
     spinning = true;
     function stop() {
       if (!spinning) return;
       spinning = false;
+      wasWorld = isWorldView();
+      setTimeout(function () { layoutMarkers(); drawLabels(); updateViewButton(); }, 0);
       ['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach(function (t) {
         document.removeEventListener(t, stop, true);
       });
@@ -891,6 +911,16 @@
   function updateViewButton() {
     byId('reset-view').textContent = isWorldView() ? 'Region view' : 'World view';
   }
+  // Zoom buttons: for trackpads without a scroll gesture, and for anyone who
+  // would rather click. Zooming out as far as it goes lands on the world view.
+  function zoomBy(d) {
+    var z = Math.max(WORLD.zoom, Math.min(6.5, map.getZoom() + d));
+    if (z <= WORLD.zoom + 0.4) return glide({ center: map.getCenter(), zoom: WORLD.zoom });
+    glide({ center: map.getCenter(), zoom: z });
+  }
+  byId('zoom-in').addEventListener('click', function () { zoomBy(1); });
+  byId('zoom-out').addEventListener('click', function () { zoomBy(-1); });
+
   byId('reset-view').addEventListener('click', function () {
     glide(isWorldView() ? { center: START.center, zoom: START.zoom }
                         : { center: WORLD.center, zoom: WORLD.zoom });
@@ -1548,7 +1578,8 @@
       ? ' · collected ' + new Date(LIVE.lastIngest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
       : '';
     byId('status').textContent = plural(list.length, 'event') + ' · ' + blind +
-      (LIVE ? ' unreported by a side in view' : ' with a blindspot') + when;
+      (LIVE ? ' unreported by a side in view' : ' with a blindspot') + when +
+      (window.PX_SAMPLE ? ' · SAMPLE DATA: the live data could not be loaded' : '');
     byId('toggle-events').textContent = 'Events (' + list.length + ')';
     // a filter that is still on after the panel closes must say so on the map
     var q = state.query.trim(), clear = byId('clear-filter');

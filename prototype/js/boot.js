@@ -38,7 +38,7 @@
   Promise.all([json('/api/events?days=' + DAYS), json('/api/stats'), json('/api/outlets')]).then(function (res) {
     var data = res[0], stats = res[1], outlets = res[2].outlets;
     var events = data.events.filter(function (e) { return e.lon != null && e.lat != null; });
-    if (!events.length) return start();
+    if (!events.length) { window.PX_SAMPLE = true; return start(); }
 
     var rank = function (p) { var i = ORDER.indexOf(p.id); return i === -1 ? ORDER.length : i; };
     var persp = data.perspectives.slice().sort(function (a, b) { return rank(a) - rank(b); });
@@ -99,5 +99,10 @@
       }
     };
     start();
-  }).catch(start);
+  }).catch(function () {
+    // Served by the API but it could not answer (the database is down, say).
+    // The fixtures still load, and the app says plainly that they are not real.
+    window.PX_SAMPLE = true;
+    start();
+  });
 })();
