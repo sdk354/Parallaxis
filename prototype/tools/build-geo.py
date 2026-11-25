@@ -173,8 +173,10 @@ def main():
     print('countries')
     crimea_in_ukraine()
     countries = shape(CRIMEA_FIXED,
-                      '-each', 'iso = ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH, n = NAME',
-                      '-filter-fields', 'iso,n', *CLIP_LAND)
+                      # mc: Natural Earth's 7-colour map colouring, in which no two
+                      # neighbours share a number. Used for the "tonal" land option.
+                      '-each', 'iso = ISO_A2_EH == "-99" ? ADM0_A3 : ISO_A2_EH, n = NAME, mc = MAPCOLOR7',
+                      '-filter-fields', 'iso,n,mc', *CLIP_LAND)
     countries['features'].append({'type': 'Feature', 'geometry': polar_band(-90, -85),
                                   'properties': {'iso': 'AQ', 'n': 'Antarctica'}})
     # Borders and shorelines as their own line geometry. Outlining the polygons
