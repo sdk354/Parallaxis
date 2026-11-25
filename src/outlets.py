@@ -27,7 +27,7 @@ OUTLETS = [
      "https://indianexpress.com/section/world/feed/",                     False,  6),
     ("toi",          "Times of India",  "India",          "Indian",  "private",
      "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms",        False,  0),
-    ("dawn",         "Dawn",            "Pakistan",       "Other",   "private",
+    ("dawn",         "Dawn",            "Pakistan",       "Pakistani", "private",
      "https://www.dawn.com/feeds/world",                                  False,  0),
     ("rt",           "RT",              "Russia",         "Russian", "state",
      "https://www.rt.com/rss/news/",                                      False,  0),

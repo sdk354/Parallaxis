@@ -64,3 +64,30 @@ FROM outlets o
 LEFT JOIN articles a ON a.outlet_id = o.id
 GROUP BY o.perspective
 ORDER BY articles DESC;
+
+-- Curated events (Phase 0). The list itself is a reviewed file in the repo
+-- (events-draft.csv); src/events.py loads it here and assigns articles.
+-- match_regex is applied to the article's headline and feed summary.
+CREATE TABLE IF NOT EXISTS events (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    start_date   DATE,
+    countries    TEXT[] NOT NULL DEFAULT '{}',   -- ISO 3166-1 alpha-2
+    lon          DOUBLE PRECISION,
+    lat          DOUBLE PRECISION,
+    match_regex  TEXT NOT NULL,
+    note         TEXT,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Which articles belong to which event, and how that was decided, so a
+-- keyword match can later be told apart from an embedding or a manual one.
+CREATE TABLE IF NOT EXISTS article_events (
+    article_id  BIGINT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    event_id    TEXT   NOT NULL REFERENCES events(id)   ON DELETE CASCADE,
+    matched_by  TEXT   NOT NULL DEFAULT 'keyword',
+    matched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (article_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS article_events_event_idx ON article_events (event_id);
