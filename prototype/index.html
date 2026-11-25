@@ -19,12 +19,15 @@
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/>
     </svg>
+  <span class="rail-label">Map</span>
   </button>
   <button class="rail-btn" id="rail-events" title="Events" aria-label="Events list">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 10h14M5 15h14M5 20h9"/></svg>
+  <span class="rail-label">Events</span>
   </button>
   <button class="rail-btn" id="rail-sources" title="Sources — the outlets behind the figures" aria-label="Sources">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>
+  <span class="rail-label">Sources</span>
   </button>
 
   <div class="rail-spacer"></div>
@@ -34,6 +37,7 @@
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M6 3v6L3 20h18L18 9V3M6 3h12M9 3v5M15 3v5M4.5 15h15"/>
     </svg>
+  <span class="rail-label">Lab</span>
   </button>
 </nav>
 
@@ -97,10 +101,12 @@
       <span>1 → 5</span></span>
       <span id="sev-none" hidden>severity not scored yet</span>
       <b id="status"></b>
+      <button class="hud-btn" id="clear-filter" hidden style="padding:3px 8px"></button>
       <button class="hud-btn" id="legend-toggle" aria-expanded="false"
               style="padding:3px 8px">What am I looking at?</button>
     </div>
     <div class="legend-more" id="legend-more">
+      <p class="legend-what"><b>Parallaxis</b> shows how much attention each country's news media gives the same events.</p>
       <figure class="legend-ex" id="legend-example"></figure>
       <ul class="legend-disputed" id="legend-disputed" aria-label="Contested territory">
         <li title="Held by force, recognised as another state's"><i class="k-occupied"></i><span>Occupied or annexed</span></li>

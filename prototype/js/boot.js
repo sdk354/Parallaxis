@@ -85,6 +85,7 @@
     window.PX_LIVE = {
       days: DAYS,
       rules: data.rules,
+      maxAtt: maxAtt,
       outlets: outlets,
       lastIngest: stats.last_ingest,
       headlines: function (ev, done) {

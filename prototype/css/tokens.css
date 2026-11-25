@@ -18,7 +18,7 @@
   --doc-rule-soft: #E7ECF1;
   --ink:       #101922;
   --ink-muted: #55616E;
-  --ink-faint: #87929E;
+  --ink-faint: #5F6B77;   /* 5.4:1 on --doc-bg; the old #87929E was 3.1:1 */
 
   /* ── Accent: selection, measurement, controls. ─────────────────────── */
   --sight:      #21707F;
@@ -88,7 +88,7 @@
     --doc-rule-soft: #202C37;
     --ink:       #E9EEF3;
     --ink-muted: #97A5B3;
-    --ink-faint: #6E7C89;
+    --ink-faint: #8795A2;
     --sight:      #4FB3C7;
     --sight-soft: #16323C;
   }
@@ -100,7 +100,7 @@
   --doc-rule-soft: #202C37;
   --ink:       #E9EEF3;
   --ink-muted: #97A5B3;
-  --ink-faint: #6E7C89;
+  --ink-faint: #8795A2;
   --sight:      #4FB3C7;
   --sight-soft: #16323C;
 }

@@ -108,6 +108,22 @@
     if (!LIVE) return PERSP.filter(function (p) { return ev.cov[p.id] <= BLIND; });
     return PERSP.filter(function (p) { return ev.blind.indexOf(p.id) !== -1; });
   }
+  /* Two different claims, kept apart. "Unreported" is a plain fact: a perspective
+     in view has outlets collecting and none of them ran the event. "Blindspot" is
+     the stronger claim, made only when enough outlets are collecting for the
+     silence to mean something. The filter, the status line and the list use the
+     first; the dossier says which of the two applies. */
+  function inView() { return isCompare() ? state.pair : [state.single]; }
+  function quietList(ev) {
+    if (!LIVE) return blindList(ev);
+    return PERSP.filter(function (p) { return inView().indexOf(p.id) !== -1 && silent(ev, p.id); });
+  }
+  function names(list) { return list.map(function (p) { return p.name; }).join(' and '); }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+  function shortDate(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  }
   function eventById(id) {
     for (var i = 0; i < EVENTS.length; i++) if (EVENTS[i].id === id) return EVENTS[i];
     return null;
@@ -129,7 +145,7 @@
   function visibleEvents() {
     var q = state.query.trim().toLowerCase();
     var list = EVENTS.filter(function (ev) {
-      if (state.blindOnly && blindList(ev).length === 0) return false;
+      if (state.blindOnly && quietList(ev).length === 0) return false;
       if (!q) return true;
       return (ev.name + ' ' + ev.where).toLowerCase().indexOf(q) !== -1;
     });
@@ -507,6 +523,7 @@
     });
 
     litCountries();
+    cullMarkers();
   }
 
   /* Events that share a place (three on Ukraine, two on Israel) would sit on top
@@ -567,9 +584,16 @@
   // A marker on the far side of the globe must not be visible, clickable or
   // reachable by Tab; MapLibre's own fade leaves it interactive.
   function cullMarkers() {
+    var W = mapEl.clientWidth, H = mapEl.clientHeight;
     for (var k in marks) {
-      var m = marks[k];
-      m.wrap.style.visibility = facing(m.ev.lon, m.ev.lat) ? '' : 'hidden';
+      var m = marks[k], on = facing(m.ev.lon, m.ev.lat);
+      m.wrap.style.visibility = on ? '' : 'hidden';
+      // and Tab must not land on a marker that is outside the window
+      var hit = m.g.querySelector('.hit');
+      if (hit) {
+        var p = on ? map.project([m.ev.lon, m.ev.lat]) : null;
+        hit.setAttribute('tabindex', p && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H ? '0' : '-1');
+      }
     }
   }
 
@@ -841,7 +865,7 @@
      that moves while you are reading it is a nuisance. */
   var spinning = false;
   function spin() {
-    var DEG_PER_SEC = 3, last = performance.now();
+    var DEG_PER_SEC = 1.5, last = performance.now();
     spinning = true;
     function stop() {
       if (!spinning) return;
@@ -865,7 +889,7 @@
 
   function isWorldView() { return map.getZoom() < WORLD.zoom + 0.35; }
   function updateViewButton() {
-    byId('reset-view').textContent = isWorldView() ? 'Back to region' : 'World view';
+    byId('reset-view').textContent = isWorldView() ? 'Region view' : 'World view';
   }
   byId('reset-view').addEventListener('click', function () {
     glide(isWorldView() ? { center: START.center, zoom: START.zoom }
@@ -908,13 +932,60 @@
   }
   function hideTip() { tip.classList.remove('on'); }
 
+  // Contested areas name themselves on hover; a tint alone asks the reader to
+  // match a swatch in the key by eye.
+  var KIND = { occupied: 'Occupied or annexed', state: 'Partially recognised state',
+               breakaway: 'Breakaway', claim: 'Disputed claim', unclaimed: 'Unclaimed' };
+  function areaTips() {
+    ['bd-area', 'bd-area-occupied'].forEach(function (id) {
+      map.on('mousemove', id, function (e) {
+        if (!state.disputed || state.hover || !e.features.length) return;
+        var p = e.features[0].properties;
+        tip.textContent = '';
+        tip.appendChild(h('div', 'tip-name', p.n));
+        tip.appendChild(h('div', 'tip-where', KIND[p.k] || 'Contested'));
+        if (p.note && p.note !== 'null') tip.appendChild(h('div', 'tip-note', p.note));
+        tip.classList.add('on');
+        var st = byId('stage').getBoundingClientRect(), o = e.originalEvent;
+        var x = o.clientX - st.left + 16, y = o.clientY - st.top + 16;
+        if (x + tip.offsetWidth > st.width - 8) x = o.clientX - st.left - tip.offsetWidth - 16;
+        if (y + tip.offsetHeight > st.height - 8) y = o.clientY - st.top - tip.offsetHeight - 16;
+        tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px';
+      });
+      map.on('mouseleave', id, function () { if (!state.hover) hideTip(); });
+    });
+  }
+
   /* ── drawer ───────────────────────────────────────────────────────── */
 
   var drawer = byId('drawer');
   var dHead = byId('drawer-head');
   var dBody = byId('drawer-body');
 
+  // Where keyboard focus came from when an event was opened by key, so closing
+  // puts it back there instead of dropping it at the top of the page.
+  var viaKey = false, cameFrom = null, holdFocus = false;
+  // The drawer slides in and the dossier is rebuilt when its headlines land, so a
+  // single focus() call is lost. Keep trying briefly until it sticks.
+  function focusDossier() {
+    var tries = 0;
+    (function go() {
+      var back = dHead.querySelector('button.sort');
+      if (!holdFocus || !state.selected) return;
+      if (back) { back.focus(); if (document.activeElement === back) return; }
+      if (++tries < 10) setTimeout(go, 90);
+    })();
+  }
+  function focusBack() {
+    var c = cameFrom; cameFrom = null;
+    if (!c) return;
+    var el = c.from === 'map' ? marks[c.id] && marks[c.id].g.querySelector('.hit')
+                              : dBody.querySelector('.row[data-id="' + c.id + '"]');
+    if (el) el.focus();
+  }
+
   function openDrawer(on) {
+    if (!on) { holdFocus = false; setTimeout(focusBack, 0); }
     state.drawer = on;
     drawer.classList.toggle('open', on);
     drawer.setAttribute('aria-hidden', String(!on));
@@ -939,9 +1010,12 @@
       var mine = LIVE.outlets.filter(function (o) { return o.perspective_id === p.id; });
       var list = h('div', 'src');
       mine.forEach(function (o) {
-        var row = h('div', 'src-row' + (o.articles ? '' : ' is-zero'));
+        // nothing published inside the window means the feed is stale or gone
+        var stale = !o.newest_article || Date.now() - new Date(o.newest_article) > LIVE.days * 864e5;
+        var row = h('div', 'src-row' + (stale ? ' is-zero' : ''));
         var name = h('div', 'src-name', o.name);
         name.appendChild(h('small', null, o.country + ' · ' + (o.funding || 'funding unknown')));
+        if (stale) name.appendChild(h('small', 'src-flag', 'not collecting: no article in the last ' + LIVE.days + ' days'));
         row.appendChild(name);
         var n = h('div', 'src-n', String(o.articles));
         n.appendChild(h('small', null, o.articles ? 'articles' : 'none collected'));
@@ -981,7 +1055,7 @@
 
   function renderList() {
     var list = visibleEvents();
-    drawerHead('Tracked events', 'Where perspectives disagree');
+    drawerHead('Tracked events', LIVE ? 'Where attention differs' : 'Where perspectives disagree');
 
     var search = h('input', 'search');
     search.type = 'search';
@@ -991,14 +1065,14 @@
     search.addEventListener('input', function () {
       state.query = this.value;
       var atEnd = this.selectionStart === this.value.length;
-      drawMarkers(); renderList();
+      drawMarkers(); renderList(); updateStatus();
       var s = dHead.querySelector('.search');
       if (s) { s.focus(); if (atEnd) s.setSelectionRange(s.value.length, s.value.length); }
     });
     dHead.appendChild(search);
 
     var sorts = h('div', 'sorts');
-    [['divergence', 'Divergence'], ['severity', 'Severity'], ['name', 'A–Z']].forEach(function (s) {
+    [['divergence', LIVE ? (isCompare() ? 'Difference' : 'Attention') : 'Divergence'], ['severity', 'Severity'], ['name', 'A–Z']].forEach(function (s) {
       var b = h('button', 'sort', s[1]);
       b.setAttribute('aria-pressed', String(state.sort === s[0]));
       b.addEventListener('click', function () { state.sort = s[0]; renderList(); });
@@ -1008,9 +1082,10 @@
 
     dBody.textContent = '';
     if (!list.length) {
-      dBody.appendChild(h('p', 'empty', state.blindOnly
-        ? 'Every tracked event is being reported by all five perspectives in view.'
-        : 'No event matches that search.'));
+      dBody.appendChild(h('p', 'empty', !state.blindOnly ? 'No event matches that search.'
+        : LIVE ? 'No tracked event went unreported by ' +
+                 names(PERSP.filter(function (p) { return inView().indexOf(p.id) !== -1; })) + ' outlets.'
+               : 'Every tracked event is being reported by every perspective.'));
       return;
     }
 
@@ -1039,10 +1114,10 @@
       var mid = h('div', 'row-mid');
       mid.appendChild(h('span', 'row-name', ev.name));
       mid.appendChild(h('span', 'row-where', ev.where));
-      var bl = blindList(ev);
+      var bl = quietList(ev);
       if (bl.length) {
-        mid.appendChild(h('span', 'row-blind',
-          bl.length + (bl.length > 1 ? ' blindspots' : ' blindspot')));
+        mid.appendChild(h('span', 'row-blind', LIVE ? 'unreported: ' + names(bl)
+          : bl.length + (bl.length > 1 ? ' blindspots' : ' blindspot')));
       }
       row.appendChild(mid);
 
@@ -1057,7 +1132,8 @@
       }
       row.appendChild(metric);
 
-      row.addEventListener('click', function () { select(ev.id); });
+      // a click with no pointer detail came from the keyboard
+      row.addEventListener('click', function (e) { viaKey = e.detail === 0; select(ev.id); });
       row.addEventListener('mouseenter', function () { setHover(ev.id); });
       row.addEventListener('mouseleave', function () { setHover(null); });
       dBody.appendChild(row);
@@ -1065,8 +1141,9 @@
 
     dBody.appendChild(h('p', 'note',
       'Gap is the widest difference in coverage between any two perspectives. ' +
-      (LIVE ? 'Coverage is the share of a perspective\u2019s outlets with at least one matching article in the last ' +
-              LIVE.days + ' days. Articles are matched by keyword, so some are false hits.'
+      (LIVE ? 'Attention is the share of a perspective\u2019s output given to an event in the last ' + LIVE.days +
+              ' days. \u201c2.6\u00d7 more Western\u201d means Western outlets gave it 2.6 times the attention. ' +
+              'Articles are matched by keyword, so some are false hits.'
             : 'All figures here are prototype fixtures, not measured data.')));
   }
 
@@ -1093,7 +1170,7 @@
     if (c.kind === 'thin') return 'Too few articles from ' + A + ' and ' + B + ' outlets to compare them: ' +
       (ev.groups[a].articles + ev.groups[b].articles) + ' between them.';
     var more = pName(c.more), less = c.more === a ? B : A;
-    if (c.kind === 'only') return 'Only ' + more + ' outlets carried this (' + pct(c.hi) + ' of their output); ' + less + ' outlets did not.';
+    if (c.kind === 'only') return 'Of ' + A + ' and ' + B + ' outlets, only ' + more + ' ones carried this (' + pct(c.hi) + ' of their output).';
     if (c.kind === 'similar') return A + ' and ' + B + ' outlets gave this similar attention (' + pct(ev.att[a]) + ' and ' + pct(ev.att[b]) + ' of their output).';
     return more + ' outlets gave this ' + c.ratio.toFixed(1) + ' times the attention ' + less + ' outlets did (' +
            pct(c.hi) + ' of their output against ' + pct(c.lo) + ').';
@@ -1168,6 +1245,9 @@
   function renderDossier() {
     var ev = eventById(state.selected);
     if (!ev) { state.selected = null; return renderList(); }
+    // the dossier is rebuilt when its headlines arrive; keep the reader's place
+    if (drawer.contains(document.activeElement)) holdFocus = true;
+    if (holdFocus) setTimeout(focusDossier, 0);
     var S = sev();
 
     drawerHead('Event dossier', null);
@@ -1183,13 +1263,20 @@
     meta.style.marginTop = '5px';
     s1.appendChild(meta);
     s1.appendChild(h('p', 'summary', ev.summary));
+    if (LIVE) {
+      var src = h('button', 'linklike', 'Which outlets are collected?');
+      src.addEventListener('click', function () { state.selected = null; state.view = null; showView('sources'); });
+      s1.appendChild(src);
+    }
     var sv = h('div', 'sev-line');
     var dot = h('span', 'sev-dot'); dot.style.background = sevCol(ev);
     if (scored(ev)) sv.appendChild(dot);
     sv.appendChild(h('span', 'sev-text', scored(ev) ? 'Severity ' + ev.sev + ' of 5' : 'Severity not scored yet'));
-    var m = h('a', 'method', 'How this is scored'); m.href = '#';
-    m.addEventListener('click', function (e) { e.preventDefault(); });
-    sv.appendChild(m);
+    if (scored(ev)) {                      // nothing to explain until there is a score
+      var m = h('a', 'method', 'How this is scored'); m.href = '#';
+      m.addEventListener('click', function (e) { e.preventDefault(); });
+      sv.appendChild(m);
+    }
     s1.appendChild(sv);
     dBody.appendChild(s1);
 
@@ -1223,6 +1310,14 @@
           (bl.length > 1 ? ' media are' : ' media is') +
           ' effectively not reporting. Absence of coverage is a finding, not missing data.'));
       s2.appendChild(box);
+    }
+    if (LIVE) {
+      quietList(ev).filter(function (p) { return bl.indexOf(p) === -1; }).forEach(function (p) {
+        var n = ev.groups[p.id].live;
+        s2.appendChild(h('p', 'att-note', 'No ' + p.name + ' outlet carried this. With ' + plural(n, 'outlet') +
+          ' collecting, that is a fact about ' + (n === 1 ? 'that outlet' : 'those outlets') +
+          ', and too few to call a blindspot.'));
+      });
     }
     dBody.appendChild(s2);
 
@@ -1268,7 +1363,7 @@
       var mm = h('div', 'art-m');
       mm.appendChild(h('span', null, a.o));
       mm.appendChild(h('span', null, pName(a.p)));
-      mm.appendChild(h('span', null, a.d));
+      mm.appendChild(h('span', null, LIVE ? shortDate(a.d) : a.d));
       art.appendChild(mm);
       arts.appendChild(art);
     });
@@ -1276,7 +1371,7 @@
     dBody.appendChild(s4);
 
     dBody.appendChild(h('p', 'note',
-      LIVE ? 'Headlines link to the outlet\u2019s own page. Coverage is measured from collected articles; ' +
+      LIVE ? 'Headlines link to the outlet\u2019s own page. Attention is measured from collected articles; ' +
              'matching is by keyword and includes some false hits.'
            : 'Framing summaries and coverage figures are prototype fixtures. In the built ' +
              'system each would carry a confidence value and a link to its sources.'));
@@ -1285,12 +1380,23 @@
   /* ── selection + hover ────────────────────────────────────────────── */
 
   function select(id, fly) {
+    var was = state.selected, fromList = !was && state.drawer && state.view === 'events';
     state.selected = id;
     if (id) state.view = 'events';
     drawMarkers();
     if (id) openDrawer(true);
     renderDrawer();
     updateStatus();
+    if (id && viaKey) {
+      cameFrom = { id: id, from: fromList ? 'list' : 'map' };
+      holdFocus = true;
+      focusDossier();
+    } else if (!id) {
+      holdFocus = false;
+      setHover(null); hideTip();              // no name left hanging over a closed event
+      focusBack();
+    }
+    viaKey = false;
     // Start the move only once the drawer has been built and painted. Doing
     // both in the same frame made the animation drop its first frames.
     if (id && fly !== false) {
@@ -1334,6 +1440,7 @@
     var g = e.target.closest('.mk');
     if (g && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
+      viaKey = true;
       select(g.dataset.id === state.selected ? null : g.dataset.id, true);
     }
   });
@@ -1360,14 +1467,14 @@
       var on = isCompare() ? state.pair.indexOf(p.id) !== -1 : state.single === p.id;
       var b = h('button', 'chip', p.name);
       b.setAttribute('aria-pressed', String(on));
-      b.title = p.outlets;
+      b.title = p.outlets + (isCompare() ? (on ? '\nClick to swap sides.' : '\nClick to put this on the right.') : '');
       if (isCompare() && on) b.appendChild(h('span', 'side', state.pair[0] === p.id ? 'LEFT' : 'RIGHT'));
       b.addEventListener('click', function () {
         if (!isCompare()) state.single = p.id;
         else {
           var i = state.pair.indexOf(p.id);
-          if (i === -1) state.pair = [state.pair[1], p.id];
-          else state.pair = [state.pair[1 - i], state.pair[i]];
+          if (i === -1) state.pair = [state.pair[0], p.id];
+          else state.pair = [state.pair[1], state.pair[0]];     // either chosen side swaps them
         }
         renderPersp(); buildLegend(); drawMarkers(); renderDrawer(); updateStatus();
       });
@@ -1410,9 +1517,11 @@
       ? (LIVE ? 'Fuller disc = more attention' : 'Fuller disc = more coverage')
       : 'Left ' + LN + '  ·  right ' + RN;
     var body = LIVE ? (encoding() === 'fill'
-      ? 'Fill: share of ' + pName(state.single) + ' output on the event. Size: articles overall.'
-      : 'Each half: that side\u2019s share of output on the event. Dashed ring: ' +
-        LIVE.rules.notable_ratio + '\u00d7 apart or more. Size: articles overall.')
+      ? 'Fill: share of ' + pName(state.single) + ' output on the event; full is ' + pct(LIVE.maxAtt) +
+        '. Size: articles overall.'
+      : 'Each half: that side\u2019s share of output on the event; a full half is ' + pct(LIVE.maxAtt) +
+        ', the most any side gave any event. Dashed ring: ' + LIVE.rules.notable_ratio +
+        '\u00d7 apart or more. Size: articles overall.')
       : encoding() === 'fill'
       ? 'The disc fills from the bottom with the share of ' + pName(state.single) +
         ' outlets covering that event. A full disc is saturation coverage; an empty ' +
@@ -1434,12 +1543,18 @@
 
   function updateStatus() {
     var list = visibleEvents();
-    var blind = list.filter(function (e) { return blindList(e).length; }).length;
+    var blind = list.filter(function (e) { return quietList(e).length; }).length;
     var when = LIVE && LIVE.lastIngest
       ? ' · collected ' + new Date(LIVE.lastIngest).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
       : '';
-    byId('status').textContent = list.length + ' events · ' + blind + ' with a blindspot' + when;
+    byId('status').textContent = plural(list.length, 'event') + ' · ' + blind +
+      (LIVE ? ' unreported by a side in view' : ' with a blindspot') + when;
     byId('toggle-events').textContent = 'Events (' + list.length + ')';
+    // a filter that is still on after the panel closes must say so on the map
+    var q = state.query.trim(), clear = byId('clear-filter');
+    clear.hidden = !q && !state.blindOnly;
+    clear.textContent = 'Showing ' + [q ? '\u201c' + q + '\u201d' : '', state.blindOnly ? 'unreported only' : '']
+      .filter(Boolean).join(', ') + '  \u2715';
   }
 
   function showView(view) {
@@ -1568,6 +1683,12 @@
     });
   }
 
+  byId('clear-filter').addEventListener('click', function () {
+    state.query = ''; state.blindOnly = false;
+    byId('blind-only').setAttribute('aria-pressed', 'false');
+    drawMarkers(); renderDrawer(); updateStatus();
+  });
+  if (LIVE) byId('blind-only').textContent = 'Unreported';
   byId('blind-only').addEventListener('click', function () {
     state.blindOnly = !state.blindOnly;
     this.setAttribute('aria-pressed', String(state.blindOnly));
@@ -1613,6 +1734,15 @@
     updateStatus();
     updateViewButton();
     LAB.mount(byId('lab'), byId('toast'), applyOption);
+    areaTips();
+    // The key opens by itself once, on a first visit, because the markers cannot
+    // be read without it. After that it stays out of the way until asked for.
+    try {
+      if (!localStorage.getItem('parallaxis.key.seen')) {
+        localStorage.setItem('parallaxis.key.seen', '1');
+        byId('legend-toggle').click();
+      }
+    } catch (e) {}
     spin();
   });
 })();
