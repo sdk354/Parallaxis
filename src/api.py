@@ -44,7 +44,7 @@ def outlets():
     """Every outlet, with what has been collected from it."""
     out = rows("""
         SELECT o.slug, o.name, o.country, o.perspective, o.funding, o.language,
-               o.robots_ai_blocked, o.active,
+               o.robots_ai_blocked, o.active, o.text_policy, o.publisher,
                count(a.id)                             AS articles,
                count(a.id) FILTER (WHERE a.extract_ok) AS with_text,
                max(a.published_at)                     AS newest_article,
@@ -115,18 +115,23 @@ def measure(days):
     every event, and two outlets against four turns one outlet into 25 points.
     A perspective's attention is the mean of its live outlets' shares, so each
     outlet has one voice however long its feed is.
+
+    English-language outlets only, for now. Events are matched by English
+    keywords, so an Arabic or Russian edition would count as publishing a
+    great deal and never covering anything, which would drag its
+    perspective's figure toward zero for no real reason.
     """
     start = since(days)
     totals = {r["slug"]: r for r in rows(
         """SELECT o.slug, o.name, o.perspective, count(a.id) AS n
              FROM outlets o LEFT JOIN articles a ON a.outlet_id = o.id AND a.published_at >= %s
-            WHERE o.active GROUP BY o.id ORDER BY o.name""", (start,))}
+            WHERE o.active AND o.language = 'en' GROUP BY o.id ORDER BY o.name""", (start,))}
     hits = {}
     for r in rows("""SELECT x.event_id, o.slug, count(*) AS k
                        FROM article_events x
                        JOIN articles a ON a.id = x.article_id
                        JOIN outlets o  ON o.id = a.outlet_id
-                      WHERE o.active AND a.published_at >= %s
+                      WHERE o.active AND o.language = 'en' AND a.published_at >= %s
                       GROUP BY x.event_id, o.slug""", (start,)):
         hits.setdefault(r["event_id"], {})[r["slug"]] = r["k"]
     return totals, hits

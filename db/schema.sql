@@ -91,3 +91,11 @@ CREATE TABLE IF NOT EXISTS article_events (
 );
 
 CREATE INDEX IF NOT EXISTS article_events_event_idx ON article_events (event_id);
+
+-- Outlet decisions of 2026-11-26 (see src/outlets.py).
+--   text_policy  'full' fetches the article page; 'summary' keeps to the feed
+--   publisher    ties language editions of one publisher together
+--   source_kind  'feed' (RSS/Atom) or 'index' (a section page read for links)
+ALTER TABLE outlets ADD COLUMN IF NOT EXISTS text_policy TEXT NOT NULL DEFAULT 'full';
+ALTER TABLE outlets ADD COLUMN IF NOT EXISTS publisher   TEXT;
+ALTER TABLE outlets ADD COLUMN IF NOT EXISTS source_kind TEXT NOT NULL DEFAULT 'feed';

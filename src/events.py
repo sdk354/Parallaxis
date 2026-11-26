@@ -6,7 +6,9 @@
 The list is a CSV in the repo so it can be reviewed and argued with. Each row
 carries a regular expression; an article belongs to the event if the expression
 matches its headline or feed summary and it was published on or after the day
-before the event's start date. Rows whose `your_decision` is "drop" are left
+before the event's start date. The expressions are English, so only
+English-language articles are matched; other editions are collected but not
+yet assigned to events. Rows whose `your_decision` is "drop" are left
 out.
 
 Every run rebuilds the keyword assignments from scratch, so editing a rule or
@@ -20,17 +22,9 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from db import connect
+from db import connect, ensure_schema
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = ROOT / "db" / "schema.sql"
-
-
-def ensure_schema(conn):
-    """Apply db/schema.sql. Every statement in it is idempotent; the database
-    container only runs it on first start, so later additions need this."""
-    conn.execute(SCHEMA.read_text())
-    conn.commit()
 
 
 def read_events(path):
@@ -72,7 +66,9 @@ def load(conn, events):
 
 def match(conn, events):
     with conn.cursor() as cur:
-        cur.execute("SELECT id, coalesce(title,'') || ' ' || coalesce(summary,''), published_at FROM articles")
+        cur.execute("""SELECT a.id, coalesce(a.title,'') || ' ' || coalesce(a.summary,''), a.published_at
+                         FROM articles a JOIN outlets o ON o.id = a.outlet_id
+                        WHERE coalesce(a.language, o.language, 'en') = 'en'""")
         articles = cur.fetchall()
         cur.execute("DELETE FROM article_events WHERE matched_by = 'keyword'")
         counts = {}

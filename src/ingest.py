@@ -148,7 +148,7 @@ def main():
 
     with connect() as conn:
         seed_outlets(conn)
-        q = "SELECT id, slug, name, perspective, feed_url, language FROM outlets WHERE active"
+        q = "SELECT id, slug, name, perspective, feed_url, language, text_policy FROM outlets WHERE active AND source_kind = 'feed'"
         params = []
         if a.outlet:
             q += " AND slug = %s"
@@ -169,9 +169,11 @@ def main():
         totals = [0, 0, 0, 0]
         robots = Robots(UA, DELAY)
         for o in outlets:
-            n, ins, skip, err, note = ingest_outlet(conn, o, robots, with_body=not a.no_body)
+            # 'summary' outlets block AI crawlers by name: their article pages are not fetched
+            fetch = not a.no_body and o["text_policy"] == "full"
+            n, ins, skip, err, note = ingest_outlet(conn, o, robots, with_body=fetch)
             totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
-            print(f"{o['slug']:<16}{o['perspective']:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
+            print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
                   + (f"  {note}" if note else ""))
         print("-" * 52)
         print(f"{'TOTAL':<28}{totals[0]:>6}{totals[1]:>6}{totals[2]:>6}{totals[3]:>6}")

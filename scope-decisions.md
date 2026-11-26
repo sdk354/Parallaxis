@@ -233,3 +233,34 @@ remains in place.
 6. **Outlet permissions are decided by hand, per outlet,** from a survey of feeds
    and robots.txt (`evidence/outlet-survey-2026-11-17.csv`), with an automatic
    runtime check as a safety net only.
+
+## Decisions — 2026-11-26
+
+1. **Outlets: every surveyed outlet with a working, current feed whose robots.txt
+   allows its article pages is collected.** 72 active outlets, up from 14, across
+   nine languages. Decisions are recorded per outlet in the `decision` columns of
+   `evidence/outlet-survey-2026-11-17.csv` and `outlet-survey-native-2026-11-17.csv`;
+   the working list is `src/outlets.py`.
+2. **Outlets that block AI crawlers by name are collected as headline and feed
+   summary only.** Their article pages are not fetched until the supervisor has
+   answered the ethics question. The rule applies to outlets old and new: 24 in
+   all, including nine collected with full text until now. The pages can be
+   fetched later from the stored links if the answer allows it.
+3. **Chinese outlets by index page.** Xinhua's and Global Times' feeds are dead.
+   Where a site's robots.txt allows it, its section index page is read slowly for
+   new article links instead. CGTN keeps the stricter rule: its article host
+   serves no robots.txt, so its text is not fetched.
+4. **Collection runs every six hours** (03:00, 09:00, 15:00, 21:00) as a launchd
+   job installed by `scripts/install-schedule.sh`. It opens Docker for the run and
+   closes it afterwards unless other containers are in use.
+5. **The measure is attention, not coverage share**: an outlet's articles on an
+   event as a share of everything it published in the window. Thresholds for
+   calling a difference or a blindspot are in `RULES` in `src/api.py` and are
+   provisional. Figures use English-language outlets only until events can be
+   matched in other languages.
+6. **Grouping of outlets into perspectives is provisional.** `src/outlets.py`
+   assigns 14 groups so the data can be stored; how outlets should be grouped is
+   a question for the supervisor. Funding is left blank for new outlets until it
+   is taken from a published source.
+7. **Usability is evaluated by heuristic review, not a user test.** A small test
+   with coursemates would be too few people and too biased to mean anything.

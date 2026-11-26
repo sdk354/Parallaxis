@@ -1,5 +1,7 @@
 """Database connection and outlet seeding."""
 import os
+from pathlib import Path
+
 import psycopg
 from dotenv import load_dotenv
 from outlets import OUTLETS
@@ -17,27 +19,37 @@ def connect():
     )
 
 
+def ensure_schema(conn):
+    """Apply db/schema.sql. Every statement in it is idempotent; the database
+    container only runs it on first start, so later additions need this."""
+    conn.execute((Path(__file__).resolve().parent.parent / "db" / "schema.sql").read_text())
+    conn.commit()
+
+
 def seed_outlets(conn):
-    """Insert or update the curated outlet list. Idempotent."""
+    """Insert or update the curated outlet list. Idempotent. An outlet dropped
+    from the list is kept, with its articles, but marked inactive."""
+    ensure_schema(conn)
     with conn.cursor() as cur:
-        for row in OUTLETS:
+        for o in OUTLETS:
             cur.execute(
                 """
                 INSERT INTO outlets
-                    (slug, name, country, perspective, funding, feed_url,
-                     robots_star_blocks, robots_ai_blocked)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                    (slug, name, country, perspective, funding, feed_url, language,
+                     robots_ai_blocked, text_policy, publisher, source_kind, active)
+                VALUES (%(slug)s, %(name)s, %(country)s, %(perspective)s, %(funding)s, %(feed_url)s,
+                        %(language)s, %(ai_blocked)s, %(text)s, %(publisher)s, %(kind)s, %(active)s)
                 ON CONFLICT (slug) DO UPDATE SET
-                    name = EXCLUDED.name,
-                    country = EXCLUDED.country,
-                    perspective = EXCLUDED.perspective,
-                    funding = EXCLUDED.funding,
-                    feed_url = EXCLUDED.feed_url,
-                    robots_star_blocks = EXCLUDED.robots_star_blocks,
-                    robots_ai_blocked = EXCLUDED.robots_ai_blocked
+                    name = EXCLUDED.name, country = EXCLUDED.country,
+                    perspective = EXCLUDED.perspective, funding = EXCLUDED.funding,
+                    feed_url = EXCLUDED.feed_url, language = EXCLUDED.language,
+                    robots_ai_blocked = EXCLUDED.robots_ai_blocked,
+                    text_policy = EXCLUDED.text_policy, publisher = EXCLUDED.publisher,
+                    source_kind = EXCLUDED.source_kind, active = EXCLUDED.active
                 """,
-                row,
+                dict(o, kind=o.get("kind", "feed")),
             )
+        cur.execute("UPDATE outlets SET active = false WHERE slug <> ALL(%s)", ([o["slug"] for o in OUTLETS],))
     conn.commit()
     return len(OUTLETS)
 
