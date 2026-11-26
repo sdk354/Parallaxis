@@ -20,8 +20,12 @@ the decisions recorded in scope-decisions.md on 2026-11-26:
 Not collected, and why: Reuters (refuses all unlisted bots, no public feed);
 AP and Al Arabiya (feeds return 403); Times of Israel (its robots.txt
 disallows the feed itself); Folha and The Japan Times (article permission
-could not be established); Xinhua and Global Times by feed (both feeds are
-dead; inactive here, to be replaced by index-page readers).
+could not be established); Xinhua (its feed is dead, its English site serves no
+robots.txt, and its Chinese index page is built by script, so there is nothing
+a plain request can read within the rules).
+
+Global Times and People's Daily have no working feed and are read from their
+section index pages instead (`kind='index'`), which their robots.txt allows.
 """
 
 OUTLETS = [
@@ -70,9 +74,16 @@ OUTLETS = [
     dict(slug='cgtn', name='CGTN', country='China', perspective='Chinese',
          funding='state', language='en', text='full', publisher='cgtn', ai_blocked=0, active=True,
          feed_url='https://www.cgtn.com/subscribe/rss/section/world.xml'),
+    # No working feed: read from the section index page. Both sites' robots.txt
+    # allow it. `links` picks the article addresses out of that page.
     dict(slug='globaltimes', name='Global Times', country='China', perspective='Chinese',
-         funding='state', language='en', text='full', publisher='globaltimes', ai_blocked=0, active=False,
-         feed_url='https://www.globaltimes.cn/rss/outbrain.xml'),
+         funding='state', language='en', text='full', publisher='globaltimes', ai_blocked=0, active=True,
+         kind='index', feed_url='https://www.globaltimes.cn/world/index.html',
+         links=r'https://www\.globaltimes\.cn/page/20\d{4}/\d+\.shtml'),
+    dict(slug='peoplesdaily', name="People's Daily Online", country='China', perspective='Chinese',
+         funding=None, language='en', text='full', publisher='peoplesdaily', ai_blocked=None, active=True,
+         kind='index', feed_url='http://en.people.cn/90777/index.html',
+         links=r'http://en\.people\.cn/n3/20\d\d/\d{4}/c\d+-\d+\.html'),
     # African
     dict(slug='africanews', name='Africanews', country='Republic of Congo / France', perspective='African',
          funding=None, language='en', text='full', publisher='africanews', ai_blocked=0, active=True,
