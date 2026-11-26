@@ -15,7 +15,7 @@ otherwise the `*` group; within it the longest matching rule wins, and Allow
 wins a tie.
 """
 import re
-import time
+import threading
 from urllib.parse import urlsplit
 
 import requests
@@ -89,13 +89,16 @@ class Robots:
     let a crawler proceed on a 404; the project's rule is the stricter one.)
     """
 
-    def __init__(self, user_agent, delay=2.0):
-        self.ua, self.delay, self.hosts = user_agent, delay, {}
+    def __init__(self, net, delay=2.0):
+        # `net` makes the requests: it carries the user agent and spaces out
+        # requests to any one host (see ingest.Net)
+        self.net, self.delay, self.hosts = net, delay, {}
+        self.lock, self.loading = threading.Lock(), {}
 
     def _load(self, host):
         groups, why = None, None
         try:
-            r = requests.get(host + "/robots.txt", headers={"User-Agent": self.ua}, timeout=20)
+            r = self.net.get(host + "/robots.txt", timeout=20)
             if r.status_code != 200:
                 why = "robots.txt http %d" % r.status_code
             elif "<html" in r.text[:500].lower():
@@ -104,15 +107,17 @@ class Robots:
                 groups = parse(r.text)
         except requests.RequestException as ex:
             why = "robots.txt " + type(ex).__name__
-        time.sleep(self.delay)
         return groups, why
 
     def check(self, url):
         """(ok, reason). reason is None when ok."""
         p = urlsplit(url)
         host = p.scheme + "://" + p.netloc
-        if host not in self.hosts:
-            self.hosts[host] = self._load(host)
+        with self.lock:                              # one lock per host, made on first sight
+            mine = self.loading.setdefault(host, threading.Lock())
+        with mine:                                   # two threads must not both fetch the same file
+            if host not in self.hosts:
+                self.hosts[host] = self._load(host)
         groups, why = self.hosts[host]
         if groups is None:
             return False, why

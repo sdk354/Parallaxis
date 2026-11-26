@@ -1,10 +1,14 @@
-"""Phase 1 ingestion: RSS feed -> article row.
+"""Collection: feed (or index page) -> article row.
 
 Compliance (data-sources-compliance.md §4-§6):
-  - RSS only. Feeds are published for automated consumption.
+  - Feeds first: they are published for automated consumption. A section
+    index page is read only for outlets with no feed, where robots.txt allows.
   - Named, contactable User-Agent on every request, feeds and articles alike.
   - CRAWL_DELAY seconds between requests to the same host, or the outlet's own
-    Crawl-delay where that is longer.
+    Crawl-delay where that is longer. Several outlets are worked on at once,
+    but never two requests to one host at a time: the wait is per host.
+  - At most PAGES_PER_RUN article pages from one outlet in one run, so a run
+    cannot balloon. Articles beyond that keep their headline and summary.
   - An article page is fetched only if the outlet's robots.txt allows it
     (src/robots.py). Where it does not, or the file cannot be read, the
     headline and summary from the feed are still stored, without the text.
@@ -20,7 +24,9 @@ import argparse
 import os
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -36,6 +42,36 @@ from robots import Robots
 load_dotenv()
 UA = os.getenv("USER_AGENT", "ParallaxisBot/0.1")
 DELAY = float(os.getenv("CRAWL_DELAY", "2.0"))
+WORKERS = 8              # outlets worked on at once
+PAGES_PER_RUN = 80       # article pages fetched from one outlet in one run
+
+
+class Net:
+    """Every request goes through here. It carries the bot's name, and it makes
+    requests to any one host take turns with a pause between them, however
+    many outlets are being collected at the same moment."""
+
+    def __init__(self, user_agent, delay):
+        self.ua, self.delay = user_agent, delay
+        self.lock, self.hosts = threading.Lock(), {}
+
+    def get(self, url, wait=0, timeout=30, accept=None):
+        with self.lock:
+            h = self.hosts.setdefault(urlsplit(url).netloc, {"turn": threading.Lock(), "free_at": 0.0})
+        headers = {"User-Agent": self.ua}
+        if accept:
+            headers["Accept"] = accept
+        with h["turn"]:
+            pause = h["free_at"] - time.monotonic()
+            if pause > 0:
+                time.sleep(pause)
+            try:
+                return requests.get(url, headers=headers, timeout=timeout)
+            finally:
+                h["free_at"] = time.monotonic() + max(self.delay, wait)
+
+
+NET = Net(UA, DELAY)
 
 
 def published_dt(entry):
@@ -60,10 +96,10 @@ def clean_url(url):
     return urlunsplit((p.scheme, p.netloc, p.path, urlencode(keep), ""))
 
 
-def fetch_page(url):
+def fetch_page(url, wait=0):
     """The page's HTML, or None. Failure is normal: paywalls, timeouts."""
     try:
-        r = requests.get(url, headers={"User-Agent": UA}, timeout=30)
+        r = NET.get(url, wait=wait)
         if r.status_code != 200:
             return None
         if r.encoding and r.encoding.lower() == "iso-8859-1":    # the header gave no charset
@@ -73,14 +109,11 @@ def fetch_page(url):
         return None
 
 
-def fetch_body(url):
+def fetch_body(url, wait=0):
     """Return (text, ok). Failure is normal: paywalls, JS pages, timeouts."""
-    html = fetch_page(url)
+    html = fetch_page(url, wait)
     text = trafilatura.extract(html, include_comments=False, include_tables=False) if html else None
     return (text, True) if text else (None, False)
-
-
-INDEX_MAX_NEW = 60       # article pages fetched from one index page in one run
 
 
 def ingest_index(conn, outlet, robots):
@@ -96,8 +129,7 @@ def ingest_index(conn, outlet, robots):
 
     links, inserted, skipped, errors, note = [], 0, 0, 0, None
     permitted, why = robots.check(index_url)
-    html = fetch_page(index_url) if permitted else None
-    time.sleep(robots.crawl_delay(index_url))
+    html = fetch_page(index_url, robots.crawl_delay(index_url)) if permitted else None
     if not permitted:
         note = "index page: " + why
     elif not html:
@@ -114,16 +146,15 @@ def ingest_index(conn, outlet, robots):
             if cur.fetchone():
                 skipped += 1
                 continue
-        if inserted >= INDEX_MAX_NEW:
-            note = "stopped at %d new articles; the rest wait for the next run" % INDEX_MAX_NEW
+        if inserted >= PAGES_PER_RUN:
+            note = "stopped at %d new articles; the rest wait for the next run" % PAGES_PER_RUN
             break
         permitted, why = robots.check(url)
         if not permitted:
             errors += 1
             note = note or why
             continue
-        page = fetch_page(url)
-        time.sleep(robots.crawl_delay(url))
+        page = fetch_page(url, robots.crawl_delay(url))
         doc = trafilatura.bare_extraction(page, with_metadata=True) if page else None
         doc = doc if doc is None or isinstance(doc, dict) else doc.as_dict()
         if not doc or not doc.get("title"):
@@ -165,12 +196,21 @@ def ingest_outlet(conn, outlet, robots, with_body=True):
         run_id = cur.fetchone()[0]
     conn.commit()
 
-    feed = feedparser.parse(feed_url, agent=UA)
-    entries = feed.entries or []
-    inserted = skipped = errors = closed = 0
-    note = None
-    if getattr(feed, "bozo", 0) and not entries:
-        note = str(getattr(feed, "bozo_exception", "feed parse failed"))[:200]
+    # Fetched here, not by feedparser, so a refusal shows up as what it is
+    # (an HTTP status) and not as a baffling XML error from a block page.
+    entries, note = [], None
+    inserted = skipped = errors = closed = pages = capped = 0
+    try:
+        r = NET.get(feed_url, accept="application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5")
+        if r.status_code != 200:
+            note = "feed http %d" % r.status_code
+        else:
+            feed = feedparser.parse(r.content)
+            entries = feed.entries or []
+            if getattr(feed, "bozo", 0) and not entries:
+                note = str(getattr(feed, "bozo_exception", "feed parse failed"))[:200]
+    except requests.RequestException as ex:
+        note = "feed " + type(ex).__name__
 
     for e in entries:
         raw = (e.get("link") or "").strip()
@@ -186,11 +226,13 @@ def ingest_outlet(conn, outlet, robots, with_body=True):
                 continue
 
         body, ok = (None, False)
-        if with_body:
+        if with_body and pages >= PAGES_PER_RUN:
+            capped += 1                       # headline and summary are still stored
+        elif with_body:
             permitted, why = robots.check(url)
             if permitted:
-                body, ok = fetch_body(url)
-                time.sleep(robots.crawl_delay(url))
+                body, ok = fetch_body(url, robots.crawl_delay(url))
+                pages += 1
             else:
                 closed += 1
                 note = note or why
@@ -215,6 +257,8 @@ def ingest_outlet(conn, outlet, robots, with_body=True):
 
     if closed:
         note = "%d without text: %s" % (closed, note)
+    if capped:
+        note = (note + "; " if note else "") + "%d over the %d-page limit, stored without text" % (capped, PAGES_PER_RUN)
     with conn.cursor() as cur:
         cur.execute(
             """UPDATE ingest_runs
@@ -255,18 +299,30 @@ def main():
         print(f"{'outlet':<16}{'perspective':<12}{'feed':>6}{'new':>6}{'dup':>6}{'err':>6}")
         print("-" * 52)
         totals = [0, 0, 0, 0]
-        robots = Robots(UA, DELAY)
-        for o in outlets:
-            # 'summary' outlets block AI crawlers by name: their article pages are not fetched
-            fetch = not a.no_body and o["text_policy"] == "full"
-            if o["source_kind"] == "index":
-                n, ins, skip, err, note = ingest_index(conn, o, robots)
-            else:
-                n, ins, skip, err, note = ingest_outlet(conn, o, robots, with_body=fetch)
-            totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
-            print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
-                  + (f"  {note}" if note else ""))
+        robots = Robots(NET, DELAY)
+        started = time.monotonic()
+
+        def collect(o):
+            # each outlet on its own connection; 'summary' outlets block AI
+            # crawlers by name, so their article pages are not fetched
+            with connect() as c:
+                if o["source_kind"] == "index":
+                    return ingest_index(c, o, robots)
+                return ingest_outlet(c, o, robots, with_body=not a.no_body and o["text_policy"] == "full")
+
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            jobs = {pool.submit(collect, o): o for o in outlets}
+            for job in as_completed(jobs):             # printed as each outlet finishes
+                o = jobs[job]
+                try:
+                    n, ins, skip, err, note = job.result()
+                except Exception as ex:                # one outlet failing must not stop the rest
+                    n, ins, skip, err, note = 0, 0, 0, 1, "failed: %s: %s" % (type(ex).__name__, str(ex)[:120])
+                totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
+                print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
+                      + (f"  {note}" if note else ""), flush=True)
         print("-" * 52)
+        print("%d outlets in %.0f minutes" % (len(outlets), (time.monotonic() - started) / 60))
         print(f"{'TOTAL':<28}{totals[0]:>6}{totals[1]:>6}{totals[2]:>6}{totals[3]:>6}")
 
         with conn.cursor() as cur:

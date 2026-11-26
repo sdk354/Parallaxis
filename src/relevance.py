@@ -68,7 +68,7 @@ def keywords(text):
 
 def run_sample():
     path = ROOT / "evidence" / "relevance-sample.csv"
-    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    rows = list(csv.DictReader(open(path, encoding="utf-8-sig")))   # Excel keeps a byte-order mark
     verdicts = [(r, *keywords(r["headline"])) for r in rows]
     n = len(rows)
     count = {k: sum(1 for _, v, _ in verdicts if v == k) for k in ("in", "out", None)}

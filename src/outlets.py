@@ -24,6 +24,10 @@ could not be established); Xinhua (its feed is dead, its English site serves no
 robots.txt, and its Chinese index page is built by script, so there is nothing
 a plain request can read within the rules).
 
+Arab News and both Haaretz editions are inactive: their feeds answer the
+project's bot with HTTP 403 (they opened for a browser identity in the survey).
+A refusal is respected, not worked around.
+
 Global Times and People's Daily have no working feed and are read from their
 section index pages instead (`kind='index'`), which their robots.txt allows.
 """
@@ -117,7 +121,7 @@ OUTLETS = [
          funding=None, language='en', text='full', publisher='almonitor', ai_blocked=0, active=True,
          feed_url='https://www.al-monitor.com/rss'),
     dict(slug='arabnews', name='Arab News', country='Saudi Arabia', perspective='Arabic',
-         funding=None, language='en', text='full', publisher='arabnews', ai_blocked=0, active=True,
+         funding=None, language='en', text='full', publisher='arabnews', ai_blocked=0, active=False,
          feed_url='https://www.arabnews.com/rss.xml'),
     dict(slug='middleeasteye', name='Middle East Eye', country='United Kingdom', perspective='Arabic',
          funding=None, language='en', text='full', publisher='middleeasteye', ai_blocked=0, active=True,
@@ -163,13 +167,13 @@ OUTLETS = [
          feed_url='https://www.tasnimnews.ir/fa/rss/feed/0/0/8/0/AllStories'),
     # Israeli
     dict(slug='haaretz', name='Haaretz (English)', country='Israel', perspective='Israeli',
-         funding=None, language='en', text='summary', publisher='haaretz', ai_blocked=16, active=True,
+         funding=None, language='en', text='summary', publisher='haaretz', ai_blocked=16, active=False,
          feed_url='https://www.haaretz.com/srv/haaretz-latest-headlines'),
     dict(slug='jpost', name='Jerusalem Post', country='Israel', perspective='Israeli',
          funding=None, language='en', text='full', publisher='jpost', ai_blocked=0, active=True,
          feed_url='https://www.jpost.com/rss/rssfeedsinternational'),
     dict(slug='haaretz_he', name='Haaretz (Hebrew)', country='Israel', perspective='Israeli',
-         funding=None, language='he', text='summary', publisher='haaretz', ai_blocked=16, active=True,
+         funding=None, language='he', text='summary', publisher='haaretz', ai_blocked=16, active=False,
          feed_url='https://www.haaretz.co.il/srv/rss---feedly'),
     dict(slug='ynet', name='Ynet', country='Israel', perspective='Israeli',
          funding=None, language='he', text='full', publisher='ynet', ai_blocked=0, active=True,
