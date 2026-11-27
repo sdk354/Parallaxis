@@ -14,7 +14,9 @@ def connect():
     # local Docker database is used, from the separate POSTGRES_* settings.
     url = os.getenv("DATABASE_URL")
     if url:
-        return psycopg.connect(url)
+        # no server-side prepared statements: a pooled address shares connections
+        # between clients, and a statement prepared on one is not there on the next
+        return psycopg.connect(url, prepare_threshold=None)
     return psycopg.connect(
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=os.getenv("POSTGRES_PORT", "5433"),
