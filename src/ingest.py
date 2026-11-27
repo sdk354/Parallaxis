@@ -317,7 +317,9 @@ def main():
                 try:
                     n, ins, skip, err, note = job.result()
                 except Exception as ex:                # one outlet failing must not stop the rest
-                    n, ins, skip, err, note = 0, 0, 0, 1, "failed: %s: %s" % (type(ex).__name__, str(ex)[:120])
+                    # the type only: a database error's text can name the server, and
+                    # scheduled runs print to a public log
+                    n, ins, skip, err, note = 0, 0, 0, 1, "failed: %s" % type(ex).__name__
                 totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
                 print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
                       + (f"  {note}" if note else ""), flush=True)

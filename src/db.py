@@ -10,6 +10,11 @@ load_dotenv()
 
 
 def connect():
+    # A hosted database is given as one address (DATABASE_URL). Without it, the
+    # local Docker database is used, from the separate POSTGRES_* settings.
+    url = os.getenv("DATABASE_URL")
+    if url:
+        return psycopg.connect(url)
     return psycopg.connect(
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=os.getenv("POSTGRES_PORT", "5433"),
