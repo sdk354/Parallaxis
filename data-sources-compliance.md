@@ -11,6 +11,9 @@ ethics section of the Final Report.
 
 Raw snapshots of every file described here: `evidence/robots-2026-09-10/`.
 
+**Updated 2026-11-27: see §9** for the November survey of 98 outlets, the collection
+rules now in force, and where the data is held.
+
 ---
 
 ## 1. Method
@@ -221,12 +224,93 @@ These files change — BBC's grew substantially as outlets reacted to AI scrapin
 
 ## 8. Open items
 
-- [ ] Resolve NYT (no robots.txt served) and TASS (fetch failed).
+- [x] Resolve NYT and TASS. Both robots.txt files load as of 2026-11-17: NYT blocks 15 AI
+      crawlers by name; tass.com has one path rule and names none.
 - [ ] Register a Guardian Open Platform developer key.
-- [ ] Locate working feeds for AP, Al Arabiya, Kyiv Independent, Haaretz.
-- [ ] Confirm whether the module requires formal ethics approval — still unknown per
-      `module-requirements.md`. This document is the input to that form.
-- [ ] Extend the survey to the remaining perspective layers before the source list is
-      frozen: Latin American, African and Southeast Asian outlets are not yet covered.
-- [ ] Decide the archive-backfill route for time-depth features — GDELT bulk versus
-      Internet Archive — and check the permissions position for each separately.
+- [x] Locate working feeds for AP, Al Arabiya, Kyiv Independent, Haaretz. Kyiv Independent
+      and Haaretz have feeds; AP and Al Arabiya return 403. Haaretz then refused the
+      project's bot (§9).
+- [ ] Confirm whether the module requires formal ethics approval. Still unknown; on the
+      list for the supervisor (`supervisor-questions.md`).
+- [x] Extend the survey to the remaining perspective layers. Done 2026-11-17 (§9).
+- [ ] Decide the archive-backfill route for time-depth features: GDELT bulk versus
+      Internet Archive, and check the permissions position for each separately.
+
+---
+
+## 9. Update, November 2026
+
+What changed after the September survey. The sections above are left as written; where
+they conflict with this one, this one is current.
+
+### 9.1 A wider survey
+
+On 2026-11-17 the survey was repeated for 98 outlets: 55 English editions and 43
+native-language editions in eight languages. Method as in §1, plus the feed's item
+count and newest item date, since a feed that answers is not necessarily alive. Rows are
+in `evidence/outlet-survey-2026-11-17.csv` and `outlet-survey-native-2026-11-17.csv`;
+raw files in `evidence/robots-2026-11-17/`.
+
+- robots.txt could be read for 91 of the 98. Of those, 61 name no AI crawler, 30 block at
+  least one, and 25 block seven or more.
+- No surveyed outlet has a blanket `Disallow: /` for all bots.
+- The asymmetry in §3 holds on the larger sample. The six major Western outlets block
+  9 to 17 AI crawlers each (BBC 15, Guardian 9, Deutsche Welle 17, France 24 11, AP 10,
+  NYT 15). The ten Russian and Chinese state outlets whose robots.txt could be read block
+  none.
+- It is not a clean state-versus-independent split. Jerusalem Post, Ynet, Kyiv
+  Independent, Meduza and the Moscow Times name no AI crawler; Haaretz blocks 16.
+- One change since September among outlets surveyed both times: Dawn went from 0 to 14.
+- Two feeds that answered in September were dead. Xinhua's is a static file last
+  modified in 2018; Global Times' is an advertising recommendation list, not news.
+
+### 9.2 Decisions taken on 2026-11-26
+
+1. **Collect every surveyed outlet with a working, current feed whose robots.txt allows
+   its article pages.** 71 outlets are collected, in nine languages. Each language
+   edition is a separate outlet tied to its publisher.
+2. **Outlets that block AI crawlers by name: headline and feed summary only.** The
+   project's crawler is not one of those named, but article text is passed to language
+   models, which is what those rules are aimed at. Until the supervisor has answered,
+   no article page is fetched from these 22 outlets. The other 49 are fetched in full.
+   The stored links allow the pages to be fetched later.
+3. **A refusal is respected.** Arab News and both Haaretz editions answer the project's
+   bot with HTTP 403, though they answered a browser identity during the survey. They are
+   not collected. The bot is not disguised.
+4. **A missing robots.txt is treated as closed** (§6), which is stricter than RFC 9309.
+   This excludes Xinhua (no robots.txt on its English site) and leaves CGTN, NDTV Hindi
+   and TASS Russian with headlines only. Whether to adopt the RFC's reading is a
+   question for the supervisor.
+5. **Two outlets are read from an index page, not a feed.** Global Times and People's
+   Daily Online have no working feed and a robots.txt that allows everything. Their
+   world-news index page is read for article links, at the same rate limits, up to 80
+   new pages a run. This is the "crawl last" tier of §5, used only where permitted.
+
+The consequence for sampling is the one §3 predicts: full text is held for state media and
+smaller outlets, and headlines only for most large Western ones. Any framing result has to
+be read with that in mind, and the report should state it.
+
+### 9.3 How the rules are enforced
+
+- `src/robots.py` checks each article address against the outlet's current robots.txt
+  before fetching, so a rule that changes after review is still obeyed. It handles the
+  `*` and `$` wildcards, which Python's built-in parser ignores.
+- Every request, feed or article, carries the named user agent. Until 2026-11-17 article
+  fetches went out under the extraction library's default identity; that was a defect and
+  is fixed.
+- Tracking parameters are removed from feed links. Al Jazeera and RT disallow addresses
+  that carry them and allow the same address without.
+- Requests to any one host are spaced by the crawl delay, however many outlets are being
+  collected at once.
+
+### 9.4 Where the data is held
+
+Since 2026-11-27 the database is hosted (Neon, Postgres, Singapore region) and collection
+runs twice a day on GitHub Actions. Article text is therefore stored on a third party's
+servers. It is private, used for analysis only and never re-served; the API selects no
+article text. The run log is public and shows outlet names and counts only. Whether this
+arrangement is acceptable is also on the list for the supervisor.
+
+One effect to watch: GitHub's machines are in data centres, and some outlets refuse
+data-centre addresses that accept a home connection. Outlets lost that way are recorded
+in the run log.
