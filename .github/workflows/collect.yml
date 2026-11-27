@@ -41,4 +41,5 @@ jobs:
       - name: Collect
         run: python src/ingest.py
       - name: Assign articles to events
+        if: ${{ !cancelled() }}       # even if collection hit an error, match what did arrive
         run: python src/events.py

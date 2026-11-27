@@ -278,6 +278,9 @@ def main():
     ap.add_argument("--no-body", action="store_true", help="skip article-text fetches")
     a = ap.parse_args()
 
+    # The outlet list is read on one connection and the summary on another. A
+    # single connection held open across the whole run sits idle for minutes,
+    # and a hosted database closes it.
     with connect() as conn:
         seed_outlets(conn)
         q = "SELECT id, slug, name, perspective, feed_url, language, text_policy, source_kind FROM outlets WHERE active"
@@ -293,46 +296,46 @@ def main():
             cols = [c.name for c in cur.description]
             outlets = [dict(zip(cols, r)) for r in cur.fetchall()]
 
-        if not outlets:
-            sys.exit("no matching outlets")
+    if not outlets:
+        sys.exit("no matching outlets")
 
-        print(f"{'outlet':<16}{'perspective':<12}{'feed':>6}{'new':>6}{'dup':>6}{'err':>6}")
-        print("-" * 52)
-        totals = [0, 0, 0, 0]
-        robots = Robots(NET, DELAY)
-        started = time.monotonic()
+    print(f"{'outlet':<16}{'perspective':<12}{'feed':>6}{'new':>6}{'dup':>6}{'err':>6}")
+    print("-" * 52)
+    totals = [0, 0, 0, 0]
+    robots = Robots(NET, DELAY)
+    started = time.monotonic()
 
-        def collect(o):
-            # each outlet on its own connection; 'summary' outlets block AI
-            # crawlers by name, so their article pages are not fetched
-            with connect() as c:
-                if o["source_kind"] == "index":
-                    return ingest_index(c, o, robots)
-                return ingest_outlet(c, o, robots, with_body=not a.no_body and o["text_policy"] == "full")
+    def collect(o):
+        # each outlet on its own connection, committing as it goes; 'summary'
+        # outlets block AI crawlers by name, so their article pages are not fetched
+        with connect(autocommit=True) as c:
+            if o["source_kind"] == "index":
+                return ingest_index(c, o, robots)
+            return ingest_outlet(c, o, robots, with_body=not a.no_body and o["text_policy"] == "full")
 
-        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            jobs = {pool.submit(collect, o): o for o in outlets}
-            for job in as_completed(jobs):             # printed as each outlet finishes
-                o = jobs[job]
-                try:
-                    n, ins, skip, err, note = job.result()
-                except Exception as ex:                # one outlet failing must not stop the rest
-                    # the type only: a database error's text can name the server, and
-                    # scheduled runs print to a public log
-                    n, ins, skip, err, note = 0, 0, 0, 1, "failed: %s" % type(ex).__name__
-                totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
-                print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
-                      + (f"  {note}" if note else ""), flush=True)
-        print("-" * 52)
-        print("%d outlets in %.0f minutes" % (len(outlets), (time.monotonic() - started) / 60))
-        print(f"{'TOTAL':<28}{totals[0]:>6}{totals[1]:>6}{totals[2]:>6}{totals[3]:>6}")
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        jobs = {pool.submit(collect, o): o for o in outlets}
+        for job in as_completed(jobs):             # printed as each outlet finishes
+            o = jobs[job]
+            try:
+                n, ins, skip, err, note = job.result()
+            except Exception as ex:                # one outlet failing must not stop the rest
+                # the type only: a database error's text can name the server, and
+                # scheduled runs print to a public log
+                n, ins, skip, err, note = 0, 0, 0, 1, "failed: %s" % type(ex).__name__
+            totals = [t + v for t, v in zip(totals, (n, ins, skip, err))]
+            print(f"{o['slug']:<16}{o['perspective'][:11]:<12}{n:>6}{ins:>6}{skip:>6}{err:>6}"
+                  + (f"  {note}" if note else ""), flush=True)
+    print("-" * 52)
+    print("%d outlets in %.0f minutes" % (len(outlets), (time.monotonic() - started) / 60))
+    print(f"{'TOTAL':<28}{totals[0]:>6}{totals[1]:>6}{totals[2]:>6}{totals[3]:>6}")
 
-        with conn.cursor() as cur:
-            cur.execute("SELECT * FROM coverage_by_perspective")
-            rows = cur.fetchall()
-        print(f"\n{'perspective':<12}{'outlets':>8}{'articles':>10}{'w/ body':>9}{'avg blocked':>13}")
-        for p, outs, arts, body, avg in rows:
-            print(f"{p:<12}{outs:>8}{arts:>10}{body:>9}{str(avg):>13}")
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM coverage_by_perspective")
+        rows = cur.fetchall()
+    print(f"\n{'perspective':<12}{'outlets':>8}{'articles':>10}{'w/ body':>9}{'avg blocked':>13}")
+    for p, outs, arts, body, avg in rows:
+        print(f"{p[:11]:<12}{outs:>8}{arts:>10}{body:>9}{str(avg):>13}")
 
 
 if __name__ == "__main__":

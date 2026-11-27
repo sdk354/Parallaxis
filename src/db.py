@@ -9,15 +9,20 @@ from outlets import OUTLETS
 load_dotenv()
 
 
-def connect():
+def connect(autocommit=False):
     # A hosted database is given as one address (DATABASE_URL). Without it, the
     # local Docker database is used, from the separate POSTGRES_* settings.
+    #
+    # autocommit: for work that waits on the network between statements. A hosted
+    # database ends a connection left idle inside a transaction, and the
+    # collector can spend minutes between one write and the next.
     url = os.getenv("DATABASE_URL")
     if url:
         # no server-side prepared statements: a pooled address shares connections
         # between clients, and a statement prepared on one is not there on the next
-        return psycopg.connect(url, prepare_threshold=None)
+        return psycopg.connect(url, prepare_threshold=None, autocommit=autocommit)
     return psycopg.connect(
+        autocommit=autocommit,
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=os.getenv("POSTGRES_PORT", "5433"),
         dbname=os.getenv("POSTGRES_DB", "parallaxis"),
