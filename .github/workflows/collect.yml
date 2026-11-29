@@ -1,4 +1,4 @@
-# Collects articles every four hours, in place of a job on a laptop.
+# Collects articles through the day, in place of a job on a laptop.
 #
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   DATABASE_URL   the hosted Postgres connection string
@@ -10,10 +10,11 @@ name: Collect articles
 
 on:
   schedule:
-    # Every four hours, at an odd minute. GitHub starts scheduled runs when a
-    # machine is free, which has meant hours late; with six slots a day a late
-    # or dropped one still leaves no long gap. A run with nothing new is quick.
-    - cron: "17 */4 * * *"
+    # Hourly, at an odd minute. GitHub runs scheduled jobs on a free public repo
+    # only when a machine is spare: over two days it started two of eight
+    # four-hourly slots. Asking hourly is how to get a handful of runs a day.
+    # A run with nothing new takes two or three minutes.
+    - cron: "17 * * * *"
   workflow_dispatch:              # and by hand, from the Actions tab
 
 permissions:
