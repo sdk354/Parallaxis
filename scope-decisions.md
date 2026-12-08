@@ -250,9 +250,11 @@ remains in place.
    Where a site's robots.txt allows it, its section index page is read slowly for
    new article links instead. CGTN keeps the stricter rule: its article host
    serves no robots.txt, so its text is not fetched.
-4. **Collection runs every six hours** (03:00, 09:00, 15:00, 21:00) as a launchd
-   job installed by `scripts/install-schedule.sh`. It opens Docker for the run and
-   closes it afterwards unless other containers are in use.
+4. **Collection runs every four hours** on GitHub Actions, writing to the hosted
+   database (since 27 November; before that it ran on the laptop). GitHub's own
+   scheduler proved unreliable, so an outside timer (cron-job.org) starts each run
+   through GitHub's API. `scripts/install-schedule.sh` remains for running it
+   locally and is not installed.
 5. **The measure is attention, not coverage share**: an outlet's articles on an
    event as a share of everything it published in the window. Thresholds for
    calling a difference or a blindspot are in `RULES` in `src/api.py` and are

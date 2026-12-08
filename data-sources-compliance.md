@@ -306,7 +306,8 @@ be read with that in mind, and the report should state it.
 ### 9.4 Where the data is held
 
 Since 2026-11-27 the database is hosted (Neon, Postgres, Singapore region) and collection
-runs twice a day on GitHub Actions. Article text is therefore stored on a third party's
+runs every four hours on GitHub Actions, started by an outside timer (cron-job.org)
+because GitHub's own schedule skips most runs. Article text is therefore stored on a third party's
 servers. It is private, used for analysis only and never re-served; the API selects no
 article text. The run log is public and shows outlet names and counts only. Whether this
 arrangement is acceptable is also on the list for the supervisor.
