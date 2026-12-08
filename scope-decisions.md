@@ -266,3 +266,22 @@ remains in place.
    is taken from a published source.
 7. **Usability is evaluated by heuristic review, not a user test.** A small test
    with coursemates would be too few people and too biased to mean anything.
+
+## Decisions — 2026-12-08
+
+1. **Non-English outlets are stored as headline and summary only, for now.** The
+   hosted database was growing by about 10 MB a day against a 1 GB limit, and
+   about half of that was article text from the non-English editions, which no
+   analysis reads yet. Their article pages are no longer fetched
+   (`BODY_LANGUAGES` in `src/ingest.py`). Text already stored is kept. The pages
+   can be fetched later from the stored links, though some will have gone by then.
+   Collecting less often was rejected: feeds carry the same items whenever they
+   are read, so it would only drop items at random from the busiest feeds and
+   distort the attention figures.
+2. **Relevance filter, stage 2** scores a headline's embedding (bge-m3) with a
+   classifier trained on the 300 hand-labelled headlines. Cross-validated it is
+   83% accurate; at a cut-off of 0.4 it keeps 96% of relevant headlines. The
+   sample is English only, so other languages are unmeasured. It is measured, not
+   yet applied to the collection. Embeddings are kept in a local file, not in the
+   hosted database.
+

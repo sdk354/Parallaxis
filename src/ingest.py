@@ -44,6 +44,11 @@ UA = os.getenv("USER_AGENT", "ParallaxisBot/0.1")
 DELAY = float(os.getenv("CRAWL_DELAY", "2.0"))
 WORKERS = 8              # outlets worked on at once
 PAGES_PER_RUN = 80       # article pages fetched from one outlet in one run
+# Article pages are fetched only for outlets in these languages. Body text in the
+# others was half of what the hosted database grows by and no analysis reads it
+# yet; their headlines, summaries and links are still stored, so the pages can be
+# fetched later. See scope-decisions.md, 2026-12-08.
+BODY_LANGUAGES = {"en"}
 
 
 class Net:
@@ -311,7 +316,8 @@ def main():
         with connect(autocommit=True) as c:
             if o["source_kind"] == "index":
                 return ingest_index(c, o, robots)
-            return ingest_outlet(c, o, robots, with_body=not a.no_body and o["text_policy"] == "full")
+            body = not a.no_body and o["text_policy"] == "full" and o["language"] in BODY_LANGUAGES
+            return ingest_outlet(c, o, robots, with_body=body)
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         jobs = {pool.submit(collect, o): o for o in outlets}
